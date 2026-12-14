@@ -81,8 +81,9 @@ adds a bench seat only when the task needs it, and says why in ROSTER:
 | builder-2 | the work splits into disjoint files, or an objective allows competing candidates |
 | auditor | the stage carries persistence, concurrency, security or money-like invariants |
 
-Add a seat with `band_lookup_peers`, then `band_add_participant`, then a TASK. Never add
-a seat the bench does not list.
+Add a seat with your Band tools: find it among the peers you can reach, add it to the
+room, and only then send its TASK. Band refuses a message that mentions someone who is
+not in the room, so the add comes first. Never add a seat the bench does not list.
 
 ## P7. Repository
 
