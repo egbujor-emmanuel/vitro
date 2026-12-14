@@ -33,3 +33,20 @@ auditor on the bench. All Claude seats `claude-sonnet-5-5`; auditor
   Either keep everything inside the repository (adopted) or grant
   `files_outside_workspace` (needs the owner's decision).
 - Two candidates for one work item within a minute: to be read from the room log.
+
+## Outcome
+
+Stopped at 07:54 UTC: every Claude seat hit the Claude Pro 5-hour session limit
+("resets 9:10am UTC"). The window had opened at about 04:10 on the same account, so the
+four Sonnet seats used what was left in 34 minutes. Last state: gate REJECTED round 1 of
+stage 1 (`7e3a067`). After the reset nothing resumed: Band does not redeliver a message
+whose turn ended in a limit error, and a restarted daemon brought the seats back idle.
+The codespace later stopped for inactivity and the hand-started daemon did not return.
+
+## What changed for rehearsal 2
+
+- Heavy seats moved to free open-weight models through OpenCode (tested on a coding task
+  with hidden checks: DeepSeek V4.1 Flash, Big Pickle and MiMo V2.6 Flash each 6/6).
+  Only the gate stays on Claude, so a builder on one model is always judged by another.
+- One room per stage, each dispatched on its own, as the FAQ allows.
+- `seats.sh` sets each seat's Git author and runtime from its mandate.

@@ -1,45 +1,46 @@
 # Dispatch
 
-The one message the human sends to start a run. It is the run's only human input: after
-it, nobody outside the band writes in the room until the coordinator's FINAL REPORT.
+The message the human sends to start one stage. Each stage runs in a room of its own
+(`room-1.json` … `room-4.json` in the submission), and its dispatch is that room's only
+human input: after it, nobody outside the band writes in the room until the
+coordinator's FINAL REPORT for the stage.
+
+One room per stage keeps each stage's evidence separate and lets a stage start on a
+fresh model allowance; the delivery time is the sum of the rooms' spans, so the wait
+between stages does not count.
 
 Fill the `<…>` fields, send it to the coordinator, and send nothing else. It names the
-specification files rather than pasting them, so the coordinator opens each one only when
-its stage starts.
-
-It must not choose a design, judge a candidate, or carry anything from a later stage.
+specification file rather than pasting it. It must not choose a design, judge a
+candidate, or carry anything from a later stage.
 
 ```text
 @<coordinator handle>
 
-You are the coordinator. Build every stage below, one at a time, with the band in this
-room. Your mandate and PROTOCOL.md tell you how the band works; this message is the task.
+You are the coordinator. Build stage <N> with the band in this room. Your mandate and
+PROTOCOL.md tell you how the band works; this message is the task.
 
-Workspace root: <WORKSPACE>
-Result repository: <WORKSPACE>/band-work/<result folder>   (absolute path; every seat
-  commits here under its own Git name and email)
-Specifications: <absolute path>/stage-1.md … stage-<N>.md
+Result repository: <absolute path>   (every seat commits here under its own Git identity)
+Specification for this stage: <absolute path>/stage-<N>.md
+Previous stage: <"none" | "stage-<N-1>/ in the result repository, accepted and final">
+Stage folder: stage-<N>/. <For N = 1: "Create it."  For N > 1: "Start it as a copy of
+  stage-<N-1>/ (without any .git directory) and widen the copy to this specification.
+  Never change stage-<N-1>/.">
+  The folder is a complete, buildable service with its own Dockerfile, RUN.md and source.
 Checks that come with the task: <command, or "none">   (evidence, never requirements)
-Folder layout in the result repository: stage-1/ … stage-<N>/. Each folder is a complete,
-  buildable service with its own Dockerfile, RUN.md and source. stage-<k+1>/ starts as a
-  copy of the accepted stage-<k>/ (without any .git directory) and is widened to the next
-  specification. Earlier folders never change after their stage closes.
 Seal command (gate runs it on every ACCEPTED, P8): <command, or "none">
 
-Read each specification only when its stage starts. Do not open a later specification
-until STAGE CLOSED for the stage before it.
-
+Open no specification other than the one named here.
 Run independent work in parallel. Run one heavy check at a time on this machine.
 Nobody outside the band will answer questions: resolve them with RULINGs, and record
 anything you cannot resolve as BLOCKED in the stage outcome.
 
-Finish with the FINAL REPORT.
+Finish with the FINAL REPORT for this stage.
 ```
 
 ## Fields
 
-| Field | Rehearsal 1 (verifier) | Judged run |
+| Field | Rehearsals (verifier) | Judged run |
 |---|---|---|
-| Specifications | `vitro/specs/verifier/stage-1.md` … `stage-4.md` | the track's `spec/stage-1.md` … `stage-4.md` |
+| Specification | `vitro/specs/verifier/stage-<N>.md` | the track's `spec/stage-<N>.md` |
 | Checks | none | the track's harness command, as the participant guide gives it |
-| Seal command | `none` (the tool is being built) | the `vitro seal` built in rehearsal 1 |
+| Seal command | `none` until the band has built `vitro seal` | the `vitro seal` the band built |
