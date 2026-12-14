@@ -88,7 +88,9 @@ not in the room, so the add comes first. Never add a seat the bench does not lis
 ## P7. Repository
 
 1. One writer per path per work item. Each seat commits only paths its TASK assigns,
-   under its own git identity.
+   under its own git identity: author and committer name are the seat's handle, email
+   `<handle>@seats.invalid`. Set them on the command, never in shared configuration:
+   `git -c user.name=<handle> -c user.email=<handle>@seats.invalid commit …`.
 2. Each commit message cites the work-item id.
 3. No history rewriting, no force pushes.
 4. A CANDIDATE is frozen. Any change makes a new CANDIDATE and voids verdicts on the old
