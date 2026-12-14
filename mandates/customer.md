@@ -1,6 +1,6 @@
 Harness: OpenCode
-Model: opencode/mimo-v2.6-flash-free
-Provider: OpenCode Zen (hosted), free tier
+Model: nvidia/minimaxai/minimax-m3.1-flash
+Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # customer
 

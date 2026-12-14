@@ -1,6 +1,6 @@
 Harness: OpenCode
-Model: opencode/big-pickle
-Provider: OpenCode Zen (hosted), free tier
+Model: nvidia/z-ai/glm-5.3-flash
+Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # auditor
 

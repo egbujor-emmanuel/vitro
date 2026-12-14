@@ -1,6 +1,6 @@
 Harness: OpenCode
-Model: opencode/mimo-v2.6-flash-free
-Provider: OpenCode Zen (hosted), free tier
+Model: nvidia/z-ai/glm-5.3-flash
+Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # builder-2
 

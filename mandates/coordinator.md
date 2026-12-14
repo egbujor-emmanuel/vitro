@@ -1,6 +1,6 @@
 Harness: OpenCode
-Model: opencode/deepseek-v4.1-flash-free
-Provider: OpenCode Zen (hosted), free tier
+Model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # coordinator
 
