@@ -31,9 +31,10 @@ def terms_in(text: str):
 
 def scanned_files(factory: pathlib.Path) -> list[pathlib.Path]:
     files = sorted((factory / "mandates").glob("*.md"))
-    protocol = factory / "PROTOCOL.md"
-    if protocol.is_file():
-        files.append(protocol)
+    for name in ("PROTOCOL.md", "DISPATCH.md"):
+        path = factory / name
+        if path.is_file():
+            files.append(path)
     return files
 
 

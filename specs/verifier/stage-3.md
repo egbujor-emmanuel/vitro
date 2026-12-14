@@ -38,7 +38,9 @@ sent.
 4. Sign the SHA-256 of the body's canonical serialization (keys sorted, no whitespace)
    with the ECDSA P-256 key. Add `signature` (base64 DER) and `public_key` (PEM).
 5. Unless `--log` is `none`, submit the signature, public key and digest to the
-   transparency log at `--log`. The default is Sigstore's public Rekor. Add `log`:
+   transparency log at `--log`. The default is Sigstore's public Rekor,
+   `https://rekor.sigstore.dev`, through its v1 API as a `hashedrekord` entry
+   (`POST /api/v1/log/entries`). Add `log`:
 
    ```
    {"url", "entry", "index", "integrated_at"}
