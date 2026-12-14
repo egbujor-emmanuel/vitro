@@ -21,6 +21,9 @@ npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" >>"$LOG" 2>&1 \
 step "OpenCode $OPENCODE_VERSION"
 npm install -g "opencode-ai@$OPENCODE_VERSION" >>"$LOG" 2>&1 \
   || fail "opencode install"
+mkdir -p "$HOME/.config/opencode" \
+  && cp "$(dirname "$0")/opencode.jsonc" "$HOME/.config/opencode/opencode.jsonc" \
+  || fail "opencode config"
 
 step "BAND CLI, daemon and desktop app"
 (

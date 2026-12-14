@@ -53,3 +53,26 @@ stopped by the model supply, not by the band.
   because the probe could not reach a model.
 - A second OpenCode run on the same machine hangs at `init` while the seats' servers run; a separate
   `XDG_DATA_HOME` gets past it.
+
+## Change after rehearsal 2: model supply moves to NVIDIA
+
+Same coding task as the OpenCode free-model test (merge intervals, own tests plus 6 hidden checks), run
+through OpenCode 1.19.5 on the NVIDIA free developer tier, 14 Dec, four at once. No 429s in any log.
+
+| Model | Time | Hidden checks |
+|---|---|---|
+| Nemotron 3 Ultra (550B, A55B) | 31 s | 6/6 |
+| GLM 5.3 Flash | 292 s | 6/6 |
+| Kimi K3.1 Pro | 304 s | 6/6 |
+| MiniMax M3.1 Flash | 600 s (time limit) | 6/6 |
+
+Seats: coordinator and builder on Nemotron 3 Ultra (the fastest, for the seats with the most turns);
+verifier and measurer on Kimi K3.1 Pro and auditor on GLM 5.3 Flash, so no seat checks work made by its own
+model family; builder-2 on GLM 5.3 Flash; customer on MiniMax M3.1 Flash; gate stays on Claude Sonnet 5.5.
+A probe in a separate room: the verifier (Kimi) answered through BAND in about 5 s.
+
+Two setup faults found on the way:
+- The BAND daemon must start from a login shell, or the Codespaces secret holding the key never reaches the
+  seats. Now `.devcontainer/post-start.sh`.
+- The operator keep-alive tested `grep -q running`, which also matches `daemon not running`, so it never
+  restarted the daemon. Fixed to match `^daemon running`.
