@@ -49,8 +49,10 @@ stopped by the model supply, not by the band.
 ## Other notes
 
 - OpenCode deny rule for writes outside the workspace: v1 takes `"permission": {"external_directory": "deny"}`
-  (the v2 `"permissions"` array is rejected by 1.19.5). It is installed on the machine but not yet proven,
-  because the probe could not reach a model.
+  (the v2 `"permissions"` array is rejected by 1.19.5). Proven at 19:14 with an NVIDIA model: the write
+  failed at once with `external_directory: access to /var/tmp/probe.txt is denied by permission rules`, the
+  model reported FAILED, and no file appeared. Shipped as `.devcontainer/opencode.jsonc`, installed by
+  `post-create.sh`.
 - A second OpenCode run on the same machine hangs at `init` while the seats' servers run; a separate
   `XDG_DATA_HOME` gets past it.
 
