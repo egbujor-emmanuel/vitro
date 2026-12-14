@@ -1,6 +1,6 @@
-Harness: Claude Code
-Model: claude-sonnet-5-5
-Effort: high
+Harness: OpenCode
+Model: opencode/deepseek-v4.1-flash-free
+Provider: OpenCode Zen (hosted), free tier
 
 # coordinator
 

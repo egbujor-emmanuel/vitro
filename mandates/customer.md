@@ -1,6 +1,6 @@
-Harness: Claude Code
-Model: claude-sonnet-5-5
-Effort: medium
+Harness: OpenCode
+Model: opencode/mimo-v2.6-flash-free
+Provider: OpenCode Zen (hosted), free tier
 
 # customer
 

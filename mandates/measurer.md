@@ -1,6 +1,6 @@
-Harness: Claude Code
-Model: claude-sonnet-5-5
-Effort: medium
+Harness: OpenCode
+Model: opencode/big-pickle
+Provider: OpenCode Zen (hosted), free tier
 
 # measurer
 

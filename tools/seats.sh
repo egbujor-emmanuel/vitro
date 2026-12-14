@@ -51,20 +51,23 @@ for seat in "${seats[@]}"; do
   text="$instructions_dir/$seat.md"
   { cat "$mandate"; printf '\n---\n\n'; cat "$factory/PROTOCOL.md"; } > "$text"
 
-  if band list | grep -q "^$owner/$seat "; then
-    echo "$seat: exists, refreshing instructions"
-  else
-    args=(--session "$seat" --name "$seat" --handle "$seat"
-          --description "factory seat: $seat" --cwd "$repo"
-          --transport "$transport" --runtime-model "$model")
-    if [ "$transport" = claude-code-cli ]; then
-      args+=(--runtime-auth subscription --claude-context-mode local_config
-             --claude-permission-mode bypassPermissions)
-    fi
-    [ -n "$effort" ] && args+=(--runtime-effort "$effort")
-    band agent create "${args[@]}" | tail -1
+  runtime=(--transport "$transport" --runtime-model "$model" --runtime-effort "$effort")
+  if [ "$transport" = claude-code-cli ]; then
+    runtime+=(--runtime-auth subscription --claude-context-mode local_config
+              --claude-permission-mode bypassPermissions)
   fi
+
+  if ! band list | grep -q "^$owner/$seat "; then
+    band agent create --session "$seat" --name "$seat" --handle "$seat" \
+      --description "factory seat: $seat" --cwd "$repo" "${runtime[@]}" | tail -1
+  fi
+  # Create and update both end here, so a changed mandate header or a new result
+  # repository reaches an existing seat too. Commits carry the seat's own identity.
+  band runtime template set --as "$owner/$seat" "${runtime[@]}" --spawn-cwd "$repo" \
+    --git-author-name "$seat" --git-author-email "$seat@seats.invalid" \
+    --apply-and-restart | tail -1
   band agent instructions set --as "$owner/$seat" --instructions-file "$text" | tail -1
+  echo "$seat: $harness / $model${effort:+ / $effort}"
 done
 
 band list | grep -E "^$owner/($(IFS='|'; echo "${seats[*]}")) "
