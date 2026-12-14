@@ -27,7 +27,7 @@ from datetime import datetime, timezone
 DAEMON_LOG = "/tmp/jamd.log"
 POLL_SECONDS = 20
 MATCH_WINDOW_SECONDS = 3.0
-BACKOFF_SECONDS = (60, 120, 240, 480, 900, 900)
+BACKOFF_SECONDS = (60, 120, 240) + (300,) * 9  # rate limits cost long turns many retries
 MAX_WAKES = len(BACKOFF_SECONDS)
 WAKE_SPACING_SECONDS = 20
 RESUME_TEXT = (
