@@ -91,9 +91,15 @@ not in the room, so the add comes first. Never add a seat the bench does not lis
    under its own git identity: author and committer name are the seat's handle, email
    `<handle>@seats.invalid`. Set them on the command, never in shared configuration:
    `git -c user.name=<handle> -c user.email=<handle>@seats.invalid commit …`.
-2. Each commit message cites the work-item id.
-3. No history rewriting, no force pushes.
-4. A CANDIDATE is frozen. Any change makes a new CANDIDATE and voids verdicts on the old
+2. Every file you create stays inside the result repository; nothing is written outside
+   it, not even to `/tmp`. Scratch work, test data and build output go in
+   `.scratch/<handle>/` at the repository root; the first seat to need it adds
+   `.scratch/` to `.gitignore`. Docker
+   volume mounts use paths inside the repository. A write outside it stops your turn
+   until a human answers, and no human will.
+3. Each commit message cites the work-item id.
+4. No history rewriting, no force pushes.
+5. A CANDIDATE is frozen. Any change makes a new CANDIDATE and voids verdicts on the old
    one.
 
 ## P8. Evidence and seals
