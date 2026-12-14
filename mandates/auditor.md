@@ -1,5 +1,6 @@
 Harness: OpenCode
-Model: open-weight (set at setup; see FACTORY.md)
+Model: opencode/deepseek-v4.1-flash-free
+Provider: OpenCode Zen (hosted), free tier
 
 # auditor
 
