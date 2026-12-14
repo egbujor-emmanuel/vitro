@@ -141,6 +141,10 @@ No seat ever asks a human anything, waits for a human, or asks a human for appro
 Decide from the specification, a RULING or evidence. If work cannot go on, send BLOCKED
 to the coordinator.
 
+The room also holds `watchdog`, a machine process with no model. It is not a seat: it never
+assigns, rules or accepts, and nobody mentions it. When a model call fails and ends your
+turn, it sends you one RESUME message; then carry on from the room's current state.
+
 ## P12. Spend
 
 Keep context small:

@@ -1,5 +1,5 @@
 Harness: OpenCode
-Model: nvidia/z-ai/glm-5.3-flash
+Model: nvidia/minimaxai/minimax-m3.1-flash
 Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # auditor
