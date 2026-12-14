@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Stand up the factory's seats in Band from mandates/.
 #
-#   tools/seats.sh <result-repo> [seat ...]
+#   tools/seats.sh <workspace-root> [seat ...]
 #
-# Creates one Band-owned seat per mandate (or per seat named), working in <result-repo>.
+# Creates one Band-owned seat per mandate (or per seat named). Each seat's workspace is
+# <workspace-root>, the folder that holds both the task's specifications and the result
+# repository, so a seat can read the task without asking anyone for access.
 # Each seat's owner instructions are its mandate, a line `---`, then PROTOCOL.md,
 # verbatim. Harness, model and effort come from the mandate's header lines, so the
 # mandate is the single source of truth. A seat that already exists gets its
@@ -14,7 +16,7 @@
 set -euo pipefail
 
 factory="$(cd "$(dirname "$0")/.." && pwd)"
-repo="${1:?usage: tools/seats.sh <result-repo> [seat ...]}"
+repo="${1:?usage: tools/seats.sh <workspace-root> [seat ...]}"
 shift
 repo="$(cd "$repo" && pwd)"
 owner="$(band whoami | sed -nE 's/.*@([A-Za-z0-9_.-]+) <.*/\1/p')"
@@ -66,7 +68,9 @@ for seat in "${seats[@]}"; do
   band runtime template set --as "$owner/$seat" "${runtime[@]}" --spawn-cwd "$repo" \
     --git-author-name "$seat" --git-author-email "$seat@seats.invalid" \
     --apply-and-restart | tail -1
-  band agent instructions set --as "$owner/$seat" --instructions-file "$text" | tail -1
+  # A stored copy, not a link: a linked file that later disappears leaves the seat
+  # running with no instructions at all.
+  band agent instructions set --as "$owner/$seat" --instructions-stdin < "$text" | tail -1
   echo "$seat: $harness / $model${effort:+ / $effort}"
 done
 
