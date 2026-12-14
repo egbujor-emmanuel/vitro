@@ -115,7 +115,9 @@ def main(room: str, owner: str, wake_log: str, seats: list[str]) -> None:
         ends = {seat: turn_ends(owner, seat, room) for seat in seats}
         for seat in seats:
             if streak[seat] and clean_turn_since(ends[seat], failures, last_wake[seat]):
+                # The seat recovered on its own (another message woke it): drop its queued wake.
                 streak[seat] = 0
+                due = [d for d in due if d[1] != seat]
         for at in failures:
             if at in handled:
                 continue
