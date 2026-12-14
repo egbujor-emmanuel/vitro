@@ -90,7 +90,8 @@ def wake(room: str, owner: str, seat: str, wake_log: str, count: int) -> None:
 
 
 def main(room: str, owner: str, wake_log: str, seats: list[str]) -> None:
-    handled: set[float] = set()
+    # Failures logged before this watchdog started belong to earlier turns: never wake for them.
+    handled: set[float] = set(rejections(room))
     wakes: dict[str, int] = {seat: 0 for seat in seats}
     due: list[tuple[float, str]] = []
     while True:
