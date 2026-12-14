@@ -29,6 +29,7 @@ POLL_SECONDS = 20
 MATCH_WINDOW_SECONDS = 3.0
 BACKOFF_SECONDS = (60, 120, 240, 480, 900, 900)
 MAX_WAKES = len(BACKOFF_SECONDS)
+WAKE_SPACING_SECONDS = 20
 RESUME_TEXT = (
     "RESUME (automatic, from the factory watchdog): your previous turn ended because the "
     "model provider rejected a request. Continue from the room's current state."
@@ -89,27 +90,50 @@ def wake(room: str, owner: str, seat: str, wake_log: str, count: int) -> None:
         log.write(f"{stamp} wake {count}/{MAX_WAKES} {seat}: {status}\n")
 
 
+def clean_turn_since(
+    ends: list[float], failures: list[float], since: float
+) -> bool:
+    """True when the seat finished a turn after `since` that no provider failure ended."""
+    return any(
+        end > since and not any(0.0 <= end - at <= MATCH_WINDOW_SECONDS for at in failures)
+        for end in ends
+    )
+
+
 def main(room: str, owner: str, wake_log: str, seats: list[str]) -> None:
     # Failures logged before this watchdog started belong to earlier turns: never wake for them.
     handled: set[float] = set(rejections(room))
-    wakes: dict[str, int] = {seat: 0 for seat in seats}
+    # Consecutive failures per seat: a turn that ends cleanly resets the count, so a long
+    # stage with an occasional rate limit never runs out of wakes; a seat that fails
+    # MAX_WAKES times in a row is left alone.
+    streak: dict[str, int] = {seat: 0 for seat in seats}
+    last_wake: dict[str, float] = {seat: time.time() for seat in seats}
     due: list[tuple[float, str]] = []
+    next_slot = 0.0
     while True:
+        failures = rejections(room)
         ends = {seat: turn_ends(owner, seat, room) for seat in seats}
-        for at in rejections(room):
+        for seat in seats:
+            if streak[seat] and clean_turn_since(ends[seat], failures, last_wake[seat]):
+                streak[seat] = 0
+        for at in failures:
             if at in handled:
                 continue
             seat = failed_seat(at, ends)
             if seat is None:
                 continue  # turn end not logged yet; look again next poll
             handled.add(at)
-            if wakes[seat] < MAX_WAKES:
-                due.append((time.time() + BACKOFF_SECONDS[wakes[seat]], seat))
-                wakes[seat] += 1
+            if streak[seat] < MAX_WAKES and all(s != seat for _, s in due):
+                due.append((time.time() + BACKOFF_SECONDS[streak[seat]], seat))
+                streak[seat] += 1
         now = time.time()
-        for when, seat in [d for d in due if d[0] <= now]:
+        for when, seat in sorted(d for d in due if d[0] <= now):
+            if now < next_slot:
+                break  # space wakes apart so they do not hit the provider together
             due.remove((when, seat))
-            wake(room, owner, seat, wake_log, wakes[seat])
+            wake(room, owner, seat, wake_log, streak[seat])
+            last_wake[seat] = now
+            next_slot = now + WAKE_SPACING_SECONDS
         time.sleep(POLL_SECONDS)
 
 

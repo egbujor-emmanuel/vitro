@@ -39,6 +39,15 @@ def test_failed_seat_is_the_one_whose_turn_ended_just_after() -> None:
     assert failed_seat(at, ends) == "coordinator"
 
 
+def test_clean_turn_resets_only_when_no_failure_ended_it() -> None:
+    from watchdog import clean_turn_since
+
+    failure = 1000.0
+    assert clean_turn_since([1001.0], [failure], since=900.0) is False  # ended by the failure
+    assert clean_turn_since([1500.0], [failure], since=900.0) is True  # a later clean turn
+    assert clean_turn_since([1500.0], [failure], since=1600.0) is False  # before the last wake
+
+
 def test_no_seat_when_no_turn_ended_in_window() -> None:
     at = parse_time("2026-12-14T19:30:00Z")
     ends = {"coordinator": [parse_time("2026-12-14T19:35:50.689Z")]}
