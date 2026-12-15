@@ -22,6 +22,8 @@ instructions are its mandate and PROTOCOL.md and nothing else.
 | Create an owned seat | `band agent create --session <seat> --handle <seat> --transport claude-code-cli --runtime-model claude-sonnet-5-5 --runtime-auth subscription --claude-context-mode local_config --claude-permission-mode bypassPermissions` | seat connected and running |
 | Create an open-weight seat | same, `--transport opencode --runtime-model opencode/deepseek-v4.1-flash-free` | seat connected; replied in the room |
 | Open a room | `band chat new --as <owner/seat> --with <owner/seat>` | room id printed |
+| Name a room | `band room rename <room> "<title>"` (as the human) | the web app shows the title; new rooms are all called "New Session", which twice led a dispatch into the wrong room |
+| Post as the human | `band room send <room> "<text>" --mention <participant id>` | the human's own message, from the machine |
 
 Each seat needs its own `--session`; without it the second create in one folder is
 refused because the scope is derived from the folder.
