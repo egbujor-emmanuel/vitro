@@ -36,12 +36,15 @@ class RuntimeAndValidationTests(APITest):
         replay = self.post("/releases", {"package": "libz", "version": "1.0.0", "day": 8},
                            "feed-secret", key=key)
         self.assertEqual((first[0], first[1]), (replay[0], replay[1]))
-        stale = self.post("/releases", {"package": "libz", "version": "3.0.0", "day": 7},
-                          "feed-secret")
+        stale_key = self.key("stale-refusal")
+        stale_body = {"package": "libz", "version": "3.0.0", "day": 7}
+        stale = self.post("/releases", stale_body, "feed-secret", key=stale_key)
         self.assert_error(stale, 409, "stale_time")
-        stale_same = self.post("/releases", {"package": "libz", "version": "4.0.0", "day": 8},
-                               "feed-secret")
-        self.assert_error(stale_same, 409, "stale_time")
+        stale_replay = self.post("/releases", stale_body, "feed-secret", key=stale_key)
+        self.assertEqual((stale[0], stale[1]), (stale_replay[0], stale_replay[1]))
+        stale_changed = self.post("/releases", {"package": "libz", "version": "4.0.0", "day": 8},
+                                  "feed-secret", key=stale_key)
+        self.assert_error(stale_changed, 409, "idempotency_key_reuse")
 
     @covers("L9", "L14")
     def test_strict_version_syntax(self):
