@@ -1,30 +1,63 @@
 # Keeps the factory codespace awake during the judged run without anyone's laptop on.
-# A codespace stops after 4 hours with no connection; this connects every 15 minutes, runs
-# tools/ops/tick.sh (restarts the autopilot if the machine restarted), and stops the codespace
-# once the autopilot reports DONE, so no free core-hours are spent after the last stage.
+# A codespace stops after 4 hours with no connection. GitHub's schedule did not fire once in the
+# first 10 hours of the judged run, so this job does not rely on it: one run holds the watch for
+# up to 5 h 30 min, ticking every 10 minutes (tools/ops/tick.sh restarts the autopilot after a
+# machine restart), then starts the next run of itself. It stops the codespace once the autopilot
+# reports DONE or FAILED, so no free core-hours are spent after the last stage.
 name: factory keepalive
 on:
   schedule:
-    - cron: "*/15 * * * *"
+    - cron: "7,37 * * * *"
   workflow_dispatch:
 permissions:
   contents: read
+  actions: write
+concurrency:
+  group: factory-keepalive
+  cancel-in-progress: false
 jobs:
-  tick:
+  hold:
     runs-on: ubuntu-latest
-    timeout-minutes: 6
+    timeout-minutes: 350
     env:
       GH_TOKEN: ${{ secrets.CODESPACE_TOKEN }}
       CODESPACE: vitro-factory-pjxqq6wq566jh7vjj
+      TICK_SECONDS: 600
+      HOLD_SECONDS: 19800
     steps:
-      - name: Tick the factory
+      - name: Hold the factory awake
+        id: hold
         run: |
-          state=$(gh codespace list --json name,state --jq ".[] | select(.name==\"$CODESPACE\") | .state")
-          echo "codespace: ${state:-not found}"
-          [ "$state" = "Available" ] || exit 0
-          out=$(timeout 240 gh codespace ssh -c "$CODESPACE" -- 'bash /workspaces/vitro/tools/ops/tick.sh' 2>/dev/null || true)
-          echo "factory: $out"
-          if echo "$out" | grep -qE '^(DONE|FAILED)'; then
-            gh codespace stop -c "$CODESPACE"
-            echo "codespace stopped"
-          fi
+          start=$(date +%s)
+          down=0
+          while [ $(( $(date +%s) - start )) -lt "$HOLD_SECONDS" ]; do
+            state=$(gh codespace list --json name,state --jq ".[] | select(.name==\"$CODESPACE\") | .state" || true)
+            echo "$(date -u +%FT%TZ) codespace: ${state:-unknown}"
+            # Not running: the run is over (stopped on DONE) or someone stopped it. Never start it
+            # from here; stop holding (at once on the first check, after 30 min mid-hold, which
+            # leaves room for a platform restart) and do not start another hold.
+            if [ "$state" != "Available" ]; then
+              down=$((down + 1))
+              if [ "$down" -ge 3 ] || [ $(( $(date +%s) - start )) -lt 60 ]; then
+                echo "finished=yes" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            else
+              down=0
+              out=$(timeout 240 gh codespace ssh -c "$CODESPACE" -- 'bash /workspaces/vitro/tools/ops/tick.sh' 2>/dev/null || true)
+              echo "factory: $out"
+              if echo "$out" | grep -qE '^(DONE|FAILED)'; then
+                gh codespace stop -c "$CODESPACE"
+                echo "codespace stopped"
+                echo "finished=yes" >> "$GITHUB_OUTPUT"
+                exit 0
+              fi
+            fi
+            sleep "$TICK_SECONDS"
+          done
+          echo "finished=no" >> "$GITHUB_OUTPUT"
+      - name: Start the next hold
+        if: steps.hold.outputs.finished == 'no'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run factory-keepalive.yml --repo "$GITHUB_REPOSITORY" --ref main
