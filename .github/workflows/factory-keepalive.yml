@@ -1,0 +1,30 @@
+# Keeps the factory codespace awake during the judged run without anyone's laptop on.
+# A codespace stops after 4 hours with no connection; this connects every 15 minutes, runs
+# tools/ops/tick.sh (restarts the autopilot if the machine restarted), and stops the codespace
+# once the autopilot reports DONE, so no free core-hours are spent after the last stage.
+name: factory keepalive
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    env:
+      GH_TOKEN: ${{ secrets.CODESPACE_TOKEN }}
+      CODESPACE: vitro-factory-pjxqq6wq566jh7vjj
+    steps:
+      - name: Tick the factory
+        run: |
+          state=$(gh codespace list --json name,state --jq ".[] | select(.name==\"$CODESPACE\") | .state")
+          echo "codespace: ${state:-not found}"
+          [ "$state" = "Available" ] || exit 0
+          out=$(timeout 240 gh codespace ssh -c "$CODESPACE" -- 'bash /workspaces/vitro/tools/ops/tick.sh' 2>/dev/null || true)
+          echo "factory: $out"
+          if echo "$out" | grep -qE '^(DONE|FAILED)'; then
+            gh codespace stop -c "$CODESPACE"
+            echo "codespace stopped"
+          fi
