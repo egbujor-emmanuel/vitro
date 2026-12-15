@@ -376,7 +376,6 @@ function validateTokens(body) {
   if (!isNonEmptyStr(body.token)) return fail('bad token');
   const roleKeys = ['role', 'feed', 'scanner'].filter((k) => k in body);
   if (roleKeys.length !== 1) return fail('exactly one of role, feed, scanner');
-  if (typeof body.team_id !== 'string' || !ID_RE.test(body.team_id)) return fail('bad team_id');
   let target = null;
   if (roleKeys[0] === 'role') {
     if (body.role === 'feed') target = 'feed';
@@ -390,11 +389,17 @@ function validateTokens(body) {
     if (body.scanner !== true) return fail('bad scanner');
     target = 'scanner';
   }
-  return { parsed: { day: body.day, token: body.token, team_id: body.team_id, target } };
+  let teamId = null;
+  if (body.team_id !== undefined) {
+    if (typeof body.team_id !== 'string' || !ID_RE.test(body.team_id)) return fail('bad team_id');
+    teamId = body.team_id;
+  }
+  if (target === 'team' && teamId === null) return fail('team_id required');
+  return { parsed: { day: body.day, token: body.token, team_id: teamId, target } };
 }
 
 function applyTokens(state, p) {
-  if (!(p.team_id in state.teams)) {
+  if (p.team_id !== null && !(p.team_id in state.teams)) {
     return { status: 404, body: err('not_found', 'unknown team'), persist: true, record: true };
   }
   if (state.used_tokens[p.token]) {
