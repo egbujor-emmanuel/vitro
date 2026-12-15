@@ -13,7 +13,7 @@ cleanup() {
 trap cleanup EXIT
 cd "$STAGE"
 docker build -t exposure-s1-verify .
-docker network create --internal "$NETWORK" >/dev/null
+docker network create "$NETWORK" >/dev/null
 PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 docker run -d --name "$NAME" --network "$NETWORK" --cpus 2 --memory 3g \
   -e PORT=8080 -p "127.0.0.1:$PORT:8080" \
