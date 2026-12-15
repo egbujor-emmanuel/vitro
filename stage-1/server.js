@@ -1,0 +1,266 @@
+'use strict';
+
+const http = require('http');
+const { URL } = require('url');
+const { loadState, persistState } = require('./lib/store');
+const svc = require('./lib/service');
+
+const PORT = parseInt(process.env.PORT || '8080', 10);
+const MAX_BODY = 20 * 1024 * 1024;
+
+const ID_RE_SRC = '^[A-Za-z0-9_.:-]{1,64}$';
+
+// route table: method, regex, auth required, roles allowed (null = special), idempotent
+const ROUTES = [
+  { method: 'GET', re: /^\/health$/, auth: false, name: 'health' },
+  { method: 'POST', re: /^\/_test\/reset$/, auth: false, name: 'reset' },
+  { method: 'GET', re: /^\/_test\/export$/, auth: false, name: 'export' },
+  { method: 'POST', re: /^\/_test\/import$/, auth: false, name: 'import' },
+  { method: 'POST', re: /^\/tokens$/, auth: true, roles: ['ops'], name: 'tokens', idem: true },
+  { method: 'POST', re: /^\/releases$/, auth: true, roles: ['feed'], name: 'releases', idem: true },
+  { method: 'POST', re: /^\/advisories$/, auth: true, roles: ['feed'], name: 'advisories', idem: true },
+  { method: 'POST', re: new RegExp('^/advisories/(' + ID_RE_SRC.slice(1, -1) + ')/exploited$'), auth: true, roles: ['feed'], name: 'exploited', idem: true },
+  { method: 'GET', re: new RegExp('^/advisories/(' + ID_RE_SRC.slice(1, -1) + ')$'), auth: true, roles: ['ops'], name: 'get-advisory' },
+  { method: 'POST', re: new RegExp('^/deployments/(' + ID_RE_SRC.slice(1, -1) + ')/scans$'), auth: true, roles: ['scanner'], name: 'scans', idem: true },
+  { method: 'POST', re: new RegExp('^/deployments/(' + ID_RE_SRC.slice(1, -1) + ')/changes$'), auth: true, roles: ['ops'], name: 'changes', idem: true },
+  { method: 'GET', re: new RegExp('^/deployments/(' + ID_RE_SRC.slice(1, -1) + ')$'), auth: true, roles: ['ops', 'team'], name: 'get-deployment' },
+  { method: 'POST', re: /^\/plans$/, auth: true, roles: ['ops'], name: 'plans', idem: true },
+  { method: 'GET', re: /^\/exposures$/, auth: true, roles: ['ops', 'team'], name: 'exposures' },
+  { method: 'GET', re: /^\/summary$/, auth: true, roles: ['ops'], name: 'summary' }
+];
+
+let state = loadState();
+if (!state || state.fmt !== svc.FMT) state = svc.freshState();
+
+function send(res, status, bodyObj) {
+  if (status === 204) {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+  const text = JSON.stringify(bodyObj === undefined ? null : bodyObj);
+  res.writeHead(status, { 'Content-Type': 'application/json' });
+  res.end(text);
+}
+
+function readBody(req) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (c) => {
+      size += c.length;
+      if (size > MAX_BODY) {
+        reject(new Error('body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(c);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+function getCaller(token) {
+  return svc.callerOf(state, token);
+}
+
+async function handle(req, res) {
+  let route = null;
+  let m = null;
+  const u = new URL(req.url, 'http://localhost');
+  const pathname = u.pathname;
+  for (const r of ROUTES) {
+    if (r.method === req.method) {
+      m = r.re.exec(pathname);
+      if (m) { route = r; break; }
+    }
+  }
+  if (!route) {
+    send(res, 404, svc.err('not_found', 'no such path'));
+    return;
+  }
+
+  // token
+  let caller = null;
+  if (route.auth) {
+    const h = req.headers['authorization'];
+    if (typeof h !== 'string' || !h.startsWith('Bearer ')) {
+      send(res, 401, svc.err('unauthenticated', 'missing or unknown token'));
+      return;
+    }
+    const token = h.slice(7);
+    caller = getCaller(token);
+    if (!caller) {
+      send(res, 401, svc.err('unauthenticated', 'missing or unknown token'));
+      return;
+    }
+    // what the caller may do
+    if (!route.roles.includes(caller.kind)) {
+      send(res, 403, svc.err('forbidden', 'not allowed'));
+      return;
+    }
+  }
+
+  const query = {};
+  for (const k of u.searchParams.keys()) query[k] = u.searchParams.get(k);
+
+  // ids in the path
+  let dep = null;
+  let adv = null;
+  if (route.name === 'exploited') {
+    adv = state.advisories[m[1]];
+    if (!adv) { send(res, 404, svc.err('not_found', 'unknown advisory')); return; }
+  } else if (route.name === 'get-advisory') {
+    adv = state.advisories[m[1]];
+    if (!adv) { send(res, 404, svc.err('not_found', 'unknown advisory')); return; }
+  } else if (route.name === 'scans' || route.name === 'changes' || route.name === 'get-deployment') {
+    dep = state.deployments[m[1]];
+    if (!dep) { send(res, 404, svc.err('not_found', 'unknown deployment')); return; }
+    if (caller && caller.kind === 'team' && dep.team_id !== caller.team_id) {
+      send(res, 404, svc.err('not_found', 'unknown deployment'));
+      return;
+    }
+  }
+
+  // body
+  let parsedBody = undefined;
+  if (req.method === 'POST') {
+    let raw;
+    try {
+      raw = await readBody(req);
+    } catch (e) {
+      send(res, 422, svc.err('validation_failed', 'bad body'));
+      return;
+    }
+    try {
+      parsedBody = JSON.parse(raw.length ? raw : 'null');
+    } catch (e) {
+      send(res, 422, svc.err('validation_failed', 'malformed body'));
+      return;
+    }
+  }
+
+  if (route.name === 'health') {
+    send(res, 200, { status: 'ok' });
+    return;
+  }
+  if (route.name === 'reset') {
+    const r = svc.doReset(parsedBody);
+    if (r.replaceState) state = r.replaceState;
+    if (r.persist) persistState(state);
+    send(res, r.status, r.body);
+    return;
+  }
+  if (route.name === 'import') {
+    const r = svc.doImport(parsedBody);
+    if (r.replaceState) state = r.replaceState;
+    if (r.persist) persistState(state);
+    send(res, r.status, r.body);
+    return;
+  }
+  if (route.name === 'export') {
+    send(res, 200, state);
+    return;
+  }
+  if (route.name === 'get-advisory') {
+    send(res, 200, { advisory: svc.advisoryView(adv) });
+    return;
+  }
+  if (route.name === 'get-deployment') {
+    send(res, 200, { deployment: svc.deploymentView(dep) });
+    return;
+  }
+  if (route.name === 'exposures') {
+    const r = svc.handleExposures(state, caller, query);
+    send(res, r.status, r.body);
+    return;
+  }
+  if (route.name === 'summary') {
+    const r = svc.handleSummary(state);
+    send(res, r.status, r.body);
+    return;
+  }
+
+  // the seven idempotent endpoints
+  let v = null;
+  if (route.name === 'tokens') v = svc.validateTokens(parsedBody);
+  else if (route.name === 'releases') v = svc.validateReleases(parsedBody);
+  else if (route.name === 'advisories') v = svc.validateAdvisories(parsedBody);
+  else if (route.name === 'exploited') v = svc.validateExploited(parsedBody);
+  else if (route.name === 'scans') v = svc.validateScan(parsedBody);
+  else if (route.name === 'changes') v = svc.validateChanges(parsedBody);
+  else if (route.name === 'plans') v = svc.validatePlans(parsedBody);
+  if (v.fail) {
+    send(res, v.status, v.body);
+    return;
+  }
+
+  // idempotency key
+  const key = req.headers['idempotency-key'];
+  if (typeof key !== 'string' || key.length < 1 || key.length > 200) {
+    send(res, 422, svc.err('validation_failed', 'bad idempotency key'));
+    return;
+  }
+  const callerId = caller.id;
+  const bodyKey = svc.stableStringify(parsedBody);
+  if (!state.idempotency[callerId]) state.idempotency[callerId] = {};
+  const rec = state.idempotency[callerId][key];
+  if (rec) {
+    if (rec.path === pathname && rec.bodyKey === bodyKey) {
+      send(res, rec.status, rec.body);
+      return;
+    }
+    send(res, 409, svc.err('idempotency_key_reuse', 'key reused'));
+    return;
+  }
+
+  // stale_time
+  const day = v.parsed.day;
+  if (day < state.highest_day) {
+    const r = { status: 409, body: svc.err('stale_time', 'stale day'), record: true };
+    recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, null);
+    return;
+  }
+
+  // state + apply
+  let r = null;
+  if (route.name === 'tokens') r = svc.applyTokens(state, v.parsed);
+  else if (route.name === 'releases') r = svc.applyReleases(state, v.parsed);
+  else if (route.name === 'advisories') r = svc.applyAdvisories(state, v.parsed);
+  else if (route.name === 'exploited') r = svc.applyExploited(state, m[1], v.parsed);
+  else if (route.name === 'scans') r = svc.applyScan(state, dep, v.parsed);
+  else if (route.name === 'changes') r = svc.applyChanges(state, dep, v.parsed);
+  else if (route.name === 'plans') r = svc.applyPlans(state, v.parsed);
+  recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, v.parsed);
+}
+
+function recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, parsed) {
+  if (r.advanceDay !== undefined && r.advanceDay > state.highest_day) {
+    state.highest_day = r.advanceDay;
+  }
+  if (r.record) {
+    state.idempotency[callerId][key] = {
+      path: pathname,
+      bodyKey: bodyKey,
+      status: r.status,
+      body: r.body
+    };
+  }
+  if (r.persist || r.record) persistState(state);
+  send(res, r.status, r.body);
+}
+
+const server = http.createServer((req, res) => {
+  handle(req, res).catch((e) => {
+    try {
+      send(res, 500, svc.err('internal', 'internal error'));
+    } catch (e2) {
+      // response already sent
+    }
+  });
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  process.stdout.write('listening on ' + PORT + '\n');
+});
