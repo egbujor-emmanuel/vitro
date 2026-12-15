@@ -1,5 +1,5 @@
 Harness: OpenCode
-Model: nvidia/thinkingmachines/inkling-2-small
+Model: nvidia/moonshotai/kimi-k3.1-pro
 Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # verifier

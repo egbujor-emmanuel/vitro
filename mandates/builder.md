@@ -1,5 +1,5 @@
 Harness: OpenCode
-Model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+Model: nvidia/minimaxai/minimax-m3.1-flash
 Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # builder
