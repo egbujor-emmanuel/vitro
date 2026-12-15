@@ -42,7 +42,8 @@ function freshState() {
     exposures: [],
     used_tokens: {},
     idempotency: {},
-    applied_seq: 0
+    applied_seq: 0,
+    pkgIndex: {}
   };
 }
 
@@ -150,14 +151,16 @@ function onScan(state, dep, newPackages, day) {
   const oldPackages = dep.packages;
   dep.packages = newPackages;
   dep.last_scan_day = day;
-  const touched = [];
-  for (const advId of Object.keys(state.advisories)) {
-    const adv = state.advisories[advId];
-    if (oldPackages[adv.package] !== undefined || newPackages[adv.package] !== undefined) {
-      touched.push(advId);
-    }
+  const touchedAdvisoryIds = new Set();
+  for (const pkg of Object.keys(oldPackages)) {
+    const advIds = state.pkgIndex[pkg];
+    if (advIds) for (const id of advIds) touchedAdvisoryIds.add(id);
   }
-  for (const advId of touched) {
+  for (const pkg of Object.keys(newPackages)) {
+    const advIds = state.pkgIndex[pkg];
+    if (advIds) for (const id of advIds) touchedAdvisoryIds.add(id);
+  }
+  for (const advId of touchedAdvisoryIds) {
     const adv = state.advisories[advId];
     const open = findOpenExposure(state, dep.deployment_id, advId);
     const newHold = holdsForAdvisory(adv, newPackages);
@@ -607,6 +610,8 @@ function applyAdvisories(state, p) {
     exploited_day: null
   };
   state.advisories[p.advisory_id] = adv;
+  if (!state.pkgIndex[p.package]) state.pkgIndex[p.package] = new Set();
+  state.pkgIndex[p.package].add(p.advisory_id);
   onAdvisoryPublished(state, adv, p.day);
   return {
     status: 201,
