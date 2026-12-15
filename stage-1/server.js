@@ -2,7 +2,7 @@
 
 const http = require('http');
 const { URL } = require('url');
-const { loadState, persistState } = require('./lib/store');
+const store = require('./lib/store');
 const svc = require('./lib/service');
 
 const PORT = parseInt(process.env.PORT || '8080', 10);
@@ -29,8 +29,47 @@ const ROUTES = [
   { method: 'GET', re: /^\/summary$/, auth: true, roles: ['ops'], name: 'summary' }
 ];
 
-let state = loadState();
+let state = store.loadSnapshot();
 if (!state || state.fmt !== svc.FMT) state = svc.freshState();
+let opSeq = (typeof state.applied_seq === 'number' && state.applied_seq > 0) ? state.applied_seq : 0;
+
+// Replay the write-ahead log over the snapshot. Entries at or before the
+// snapshot's applied_seq are already reflected in it.
+function replayEntry(e) {
+  if (e.t === 'stale') {
+    if (!state.idempotency[e.callerId]) state.idempotency[e.callerId] = {};
+    state.idempotency[e.callerId][e.key] = { path: e.path, bodyKey: e.bodyKey, status: e.status, body: e.body };
+    state.applied_seq = e.seq;
+    return;
+  }
+  let r = null;
+  if (e.name === 'tokens') r = svc.applyTokens(state, e.parsed);
+  else if (e.name === 'releases') r = svc.applyReleases(state, e.parsed);
+  else if (e.name === 'advisories') r = svc.applyAdvisories(state, e.parsed);
+  else if (e.name === 'exploited') r = svc.applyExploited(state, e.advId, e.parsed);
+  else if (e.name === 'scans') r = svc.applyScan(state, state.deployments[e.depId], e.parsed);
+  else if (e.name === 'changes') r = svc.applyChanges(state, state.deployments[e.depId], e.parsed);
+  else if (e.name === 'plans') r = svc.applyPlans(state, e.parsed);
+  if (r && r.advanceDay !== undefined && r.advanceDay > state.highest_day) {
+    state.highest_day = r.advanceDay;
+  }
+  if (!state.idempotency[e.callerId]) state.idempotency[e.callerId] = {};
+  state.idempotency[e.callerId][e.key] = { path: e.path, bodyKey: e.bodyKey, status: e.status, body: e.body };
+  state.applied_seq = e.seq;
+}
+
+for (const e of store.readWal()) {
+  if (typeof e.seq !== 'number' || e.seq <= state.applied_seq) continue;
+  try {
+    replayEntry(e);
+    if (e.seq > opSeq) opSeq = e.seq;
+  } catch (err) {
+    break; // torn or inconsistent tail: stop replay
+  }
+}
+// Startup compaction: fold the log into the snapshot.
+store.writeSnapshot(state);
+store.truncateWal();
 
 function send(res, status, bodyObj) {
   if (status === 204) {
@@ -63,6 +102,17 @@ function readBody(req) {
 
 function getCaller(token) {
   return svc.callerOf(state, token);
+}
+
+// RULING S1-R2: integer fields accept only JSON integer literals. The reviver
+// sees the raw source text of each number, so 1.0 and 1e0 are rejected even
+// though JSON.parse would hand back the integer 1.
+function intLiteralReviver(k, v, ctx) {
+  if (typeof v === 'number' && ctx && typeof ctx.source === 'string' &&
+      /[.eE]/.test(ctx.source)) {
+    throw new Error('non-integer literal');
+  }
+  return v;
 }
 
 async function handle(req, res) {
@@ -134,7 +184,7 @@ async function handle(req, res) {
       return;
     }
     try {
-      parsedBody = JSON.parse(raw.length ? raw : 'null');
+      parsedBody = JSON.parse(raw.length ? raw : 'null', intLiteralReviver);
     } catch (e) {
       send(res, 422, svc.err('validation_failed', 'malformed body'));
       return;
@@ -147,15 +197,23 @@ async function handle(req, res) {
   }
   if (route.name === 'reset') {
     const r = svc.doReset(parsedBody);
-    if (r.replaceState) state = r.replaceState;
-    if (r.persist) persistState(state);
+    if (r.replaceState) {
+      r.replaceState.applied_seq = opSeq;
+      state = r.replaceState;
+      store.writeSnapshot(state);
+      store.truncateWal();
+    }
     send(res, r.status, r.body);
     return;
   }
   if (route.name === 'import') {
     const r = svc.doImport(parsedBody);
-    if (r.replaceState) state = r.replaceState;
-    if (r.persist) persistState(state);
+    if (r.replaceState) {
+      r.replaceState.applied_seq = opSeq;
+      state = r.replaceState;
+      store.writeSnapshot(state);
+      store.truncateWal();
+    }
     send(res, r.status, r.body);
     return;
   }
@@ -232,6 +290,9 @@ async function handle(req, res) {
   else if (route.name === 'scans') r = svc.applyScan(state, dep, v.parsed);
   else if (route.name === 'changes') r = svc.applyChanges(state, dep, v.parsed);
   else if (route.name === 'plans') r = svc.applyPlans(state, v.parsed);
+  r.apply = true;
+  if (dep) r.depId = dep.deployment_id;
+  if (adv) r.advId = adv.advisory_id;
   recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, v.parsed);
 }
 
@@ -246,8 +307,25 @@ function recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, 
       status: r.status,
       body: r.body
     };
+    opSeq += 1;
+    const entry = {
+      t: r.apply ? 'op' : 'stale',
+      seq: opSeq,
+      name: route.name,
+      path: pathname,
+      callerId: callerId,
+      key: key,
+      bodyKey: bodyKey,
+      status: r.status,
+      body: r.body,
+      parsed: r.apply ? parsed : null,
+      depId: r.depId || null,
+      advId: r.advId || null
+    };
+    // fsync the WAL before the response: crash-safe per §2.
+    store.appendWal(entry);
+    state.applied_seq = opSeq;
   }
-  if (r.persist || r.record) persistState(state);
   send(res, r.status, r.body);
 }
 

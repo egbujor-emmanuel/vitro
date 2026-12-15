@@ -41,7 +41,8 @@ function freshState() {
     plans: {},
     exposures: [],
     used_tokens: {},
-    idempotency: {}
+    idempotency: {},
+    applied_seq: 0
   };
 }
 
@@ -339,62 +340,172 @@ function doReset(body) {
   st.deployments = depMap;
   st.highest_day = 0;
   for (const tok of seenTokens) st.used_tokens[tok] = true;
-  return { status: 204, body: null, replaceState: st, persist: true };
+  st.applied_seq = 0;
+  return { status: 204, body: null, replaceState: st, replacePersist: true };
+}
+
+function exactKeys(obj, keys) {
+  const ks = Object.keys(obj).sort();
+  const want = keys.slice().sort();
+  if (ks.length !== want.length) return false;
+  return ks.every((k, i) => k === want[i]);
+}
+
+function isMap(x) {
+  return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+
+function validImportWindows(w) {
+  if (!Array.isArray(w) || w.length === 0) return false;
+  const seen = new Set();
+  for (const x of w) {
+    if (!isInt(x) || x < 0 || x > 6) return false;
+    if (seen.has(x)) return false;
+    seen.add(x);
+  }
+  return true;
+}
+
+function importRange(r) {
+  if (!isMap(r) || !exactKeys(r, ['introduced', 'fixed', 'introducedV', 'fixedV'])) return false;
+  if (r.introduced !== null && parseVersion(r.introduced) === null) return false;
+  if (r.fixed !== null && parseVersion(r.fixed) === null) return false;
+  if (r.introduced !== null && r.fixed !== null) {
+    if (cmpVersion(parseVersion(r.introduced), parseVersion(r.fixed)) >= 0) return false;
+  }
+  const iv = r.introduced === null ? null : parseVersion(r.introduced);
+  const fv = r.fixed === null ? null : parseVersion(r.fixed);
+  if (JSON.stringify(r.introducedV) !== JSON.stringify(iv)) return false;
+  if (JSON.stringify(r.fixedV) !== JSON.stringify(fv)) return false;
+  return true;
+}
+
+// Full nested validation: the document must look exactly like one this service
+// produced (GET /_test/export). Anything else is 422 and state is untouched.
+function validateServiceDocument(st) {
+  if (!isMap(st)) return null;
+  if (!exactKeys(st, ['fmt', 'applied_seq', 'highest_day', 'feed_token', 'scanner_token', 'ops_token',
+    'teams', 'deployments', 'releases', 'advisories', 'plans', 'exposures', 'used_tokens', 'idempotency'])) {
+    return null;
+  }
+  if (st.fmt !== FMT) return null;
+  if (!isInt(st.applied_seq) || st.applied_seq < 0) return null;
+  if (!isInt(st.highest_day) || st.highest_day < 0) return null;
+  for (const k of ['feed_token', 'scanner_token', 'ops_token']) {
+    if (!isNonEmptyStr(st[k])) return null;
+  }
+  if (!isMap(st.teams) || !isMap(st.deployments) || !isMap(st.releases) || !isMap(st.advisories) ||
+      !isMap(st.plans) || !isMap(st.used_tokens) || !isMap(st.idempotency)) {
+    return null;
+  }
+  if (!Array.isArray(st.exposures)) return null;
+  for (const tid of Object.keys(st.teams)) {
+    if (!ID_RE.test(tid) || !isNonEmptyStr(st.teams[tid])) return null;
+  }
+  for (const depId of Object.keys(st.deployments)) {
+    const d = st.deployments[depId];
+    if (!isMap(d) || !exactKeys(d, ['deployment_id', 'team_id', 'criticality', 'windows', 'packages', 'last_scan_day', 'changes'])) return null;
+    if (d.deployment_id !== depId || !ID_RE.test(depId)) return null;
+    if (!(d.team_id in st.teams)) return null;
+    if (!isInt(d.criticality) || d.criticality < 1 || d.criticality > 5) return null;
+    if (!validImportWindows(d.windows)) return null;
+    if (!isMap(d.packages)) return null;
+    for (const p of Object.keys(d.packages)) {
+      if (!NAME_RE.test(p) || parseVersion(d.packages[p]) === null) return null;
+    }
+    if (d.last_scan_day !== null && (!isInt(d.last_scan_day) || d.last_scan_day < 0)) return null;
+    if (!Array.isArray(d.changes)) return null;
+    for (const c of d.changes) {
+      if (!isMap(c) || !exactKeys(c, ['day', 'criticality', 'windows'])) return null;
+      if (!isInt(c.day) || c.day < 0) return null;
+      if (!isInt(c.criticality) || c.criticality < 1 || c.criticality > 5) return null;
+      if (!validImportWindows(c.windows)) return null;
+    }
+  }
+  for (const pkg of Object.keys(st.releases)) {
+    if (!NAME_RE.test(pkg) || !isMap(st.releases[pkg])) return null;
+    for (const v of Object.keys(st.releases[pkg])) {
+      if (parseVersion(v) === null || !isInt(st.releases[pkg][v]) || st.releases[pkg][v] < 0) return null;
+    }
+  }
+  for (const advId of Object.keys(st.advisories)) {
+    const a = st.advisories[advId];
+    if (!isMap(a) || !exactKeys(a, ['advisory_id', 'package', 'ranges', 'severity', 'likelihood', 'published_day', 'exploited_day'])) return null;
+    if (a.advisory_id !== advId || !ID_RE.test(advId)) return null;
+    if (!NAME_RE.test(a.package)) return null;
+    if (!Array.isArray(a.ranges) || a.ranges.length < 1 || a.ranges.length > 10) return null;
+    for (const r of a.ranges) {
+      if (!importRange(r)) return null;
+    }
+    if (!isInt(a.severity) || a.severity < 0 || a.severity > 100) return null;
+    if (!isInt(a.likelihood) || a.likelihood < 0 || a.likelihood > 1000) return null;
+    if (!isInt(a.published_day) || a.published_day < 0) return null;
+    if (a.exploited_day !== null && (!isInt(a.exploited_day) || a.exploited_day < 0)) return null;
+  }
+  for (const dayKey of Object.keys(st.plans)) {
+    const p = st.plans[dayKey];
+    if (!/^(0|[1-9][0-9]*)$/.test(dayKey)) return null;
+    if (!isMap(p) || !exactKeys(p, ['slots', 'upgrades'])) return null;
+    if (!isInt(p.slots) || p.slots < 0 || p.slots > 1000) return null;
+    if (!Array.isArray(p.upgrades)) return null;
+    for (const u of p.upgrades) {
+      if (!isMap(u) || !exactKeys(u, ['deployment_id', 'package', 'version'])) return null;
+      if (!(u.deployment_id in st.deployments)) return null;
+      if (!st.releases[u.package] || st.releases[u.package][u.version] === undefined) return null;
+    }
+  }
+  for (const e of st.exposures) {
+    if (!isMap(e) || !exactKeys(e, ['deployment_id', 'advisory_id', 'package', 'version', 'opened_day', 'fix_by', 'closed_day'])) return null;
+    if (!(e.deployment_id in st.deployments)) return null;
+    if (!(e.advisory_id in st.advisories)) return null;
+    if (e.package !== st.advisories[e.advisory_id].package) return null;
+    if (parseVersion(e.version) === null) return null;
+    if (!isInt(e.opened_day) || e.opened_day < 0) return null;
+    if (!isInt(e.fix_by) || e.fix_by < e.opened_day) return null;
+    if (e.closed_day !== null && (!isInt(e.closed_day) || e.closed_day < e.opened_day)) return null;
+  }
+  for (const tok of Object.keys(st.used_tokens)) {
+    if (!isNonEmptyStr(tok) || st.used_tokens[tok] !== true) return null;
+  }
+  for (const callerId of Object.keys(st.idempotency)) {
+    if (!isNonEmptyStr(callerId) || !isMap(st.idempotency[callerId])) return null;
+    for (const key of Object.keys(st.idempotency[callerId])) {
+      const rec = st.idempotency[callerId][key];
+      if (!isNonEmptyStr(key) || !isMap(rec) || !exactKeys(rec, ['path', 'bodyKey', 'status', 'body'])) return null;
+      if (typeof rec.path !== 'string' || typeof rec.bodyKey !== 'string') return null;
+      if (!isInt(rec.status)) return null;
+    }
+  }
+  return true;
 }
 
 function doImport(body) {
-  const st = body;
-  if (typeof st !== 'object' || st === null || Array.isArray(st)) {
-    return fail('not a service document');
-  }
-  if (st.fmt !== FMT) return fail('not a service document');
-  const keys = ['highest_day', 'feed_token', 'scanner_token', 'ops_token', 'teams', 'deployments',
-    'releases', 'advisories', 'plans', 'exposures', 'used_tokens', 'idempotency'];
-  for (const k of keys) {
-    if (!(k in st)) return fail('not a service document');
-  }
-  if (!isInt(st.highest_day) || st.highest_day < 0) return fail('not a service document');
-  for (const k of ['feed_token', 'scanner_token', 'ops_token']) {
-    if (!isNonEmptyStr(st[k])) return fail('not a service document');
-  }
-  for (const k of ['teams', 'deployments', 'releases', 'advisories', 'plans', 'used_tokens', 'idempotency']) {
-    if (typeof st[k] !== 'object' || st[k] === null || Array.isArray(st[k])) {
-      return fail('not a service document');
-    }
-  }
-  if (!Array.isArray(st.exposures)) return fail('not a service document');
-  const copy = JSON.parse(JSON.stringify(st));
-  copy.fmt = FMT;
-  return { status: 204, body: null, replaceState: copy, persist: true };
+  if (!validateServiceDocument(body)) return fail('not a service document');
+  const copy = JSON.parse(JSON.stringify(body));
+  copy.applied_seq = 0;
+  return { status: 204, body: null, replaceState: copy, replacePersist: true };
 }
 
 // ---------- endpoint validators (body stage) ----------
 
 function validateTokens(body) {
   if (!validDay(body)) return fail('bad day');
-  if (!checkNoExtra(body, ['team_id','token','day','role','feed','scanner'])) return fail('unknown field');
+  if (!checkNoExtra(body, ['team_id','token','day','role'])) return fail('unknown field');
   if (!isNonEmptyStr(body.token)) return fail('bad token');
-  const roleKeys = ['role', 'feed', 'scanner'].filter((k) => k in body);
-  if (roleKeys.length !== 1) return fail('exactly one of role, feed, scanner');
   let target = null;
-  if (roleKeys[0] === 'role') {
+  let teamId = null;
+  if ('role' in body) {
     if (body.role === 'feed') target = 'feed';
     else if (body.role === 'scanner') target = 'scanner';
-    else if (body.role === 'team') target = 'team';
     else return fail('bad role');
-  } else if (roleKeys[0] === 'feed') {
-    if (body.feed !== true) return fail('bad feed');
-    target = 'feed';
-  } else {
-    if (body.scanner !== true) return fail('bad scanner');
-    target = 'scanner';
-  }
-  let teamId = null;
-  if (body.team_id !== undefined) {
+    if ('team_id' in body) return fail('team_id not allowed with role');
+  } else if ('team_id' in body) {
     if (typeof body.team_id !== 'string' || !ID_RE.test(body.team_id)) return fail('bad team_id');
+    target = 'team';
     teamId = body.team_id;
+  } else {
+    return fail('need role or team_id');
   }
-  if (target === 'team' && teamId === null) return fail('team_id required');
   return { parsed: { day: body.day, token: body.token, team_id: teamId, target } };
 }
 
