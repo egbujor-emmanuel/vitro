@@ -8,11 +8,18 @@ const SNAP_FILE = path.join(DATA_DIR, 'state.json');
 const WAL_FILE = path.join(DATA_DIR, 'wal.log');
 
 let dirReady = false;
+let walFd = null;
 
 function ensureDir() {
   if (dirReady) return;
   fs.mkdirSync(DATA_DIR, { recursive: true });
   dirReady = true;
+}
+
+function ensureWalFd() {
+  if (walFd !== null) return;
+  ensureDir();
+  walFd = fs.openSync(WAL_FILE, 'a');
 }
 
 function fsyncDir() {
@@ -53,15 +60,11 @@ function readWal() {
 }
 
 // One append + fsync per mutating request: cost is O(request), not O(state).
+// Keeps WAL file descriptor open for performance; fsync ensures durability.
 function appendWal(entry) {
-  ensureDir();
-  const fd = fs.openSync(WAL_FILE, 'a');
-  try {
-    fs.writeSync(fd, JSON.stringify(entry) + '\n');
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
+  ensureWalFd();
+  fs.writeSync(walFd, JSON.stringify(entry) + '\n');
+  fs.fsyncSync(walFd);
 }
 
 // Crash-safe snapshot: write tmp, fsync, rename, fsync directory.
@@ -81,6 +84,10 @@ function writeSnapshot(state) {
 
 function truncateWal() {
   ensureDir();
+  if (walFd !== null) {
+    fs.closeSync(walFd);
+    walFd = null;
+  }
   const fd = fs.openSync(WAL_FILE, 'w');
   try {
     fs.fsyncSync(fd);
@@ -88,6 +95,8 @@ function truncateWal() {
     fs.closeSync(fd);
   }
   fsyncDir();
+  // Reopen for subsequent appends
+  walFd = fs.openSync(WAL_FILE, 'a');
 }
 
 module.exports = { loadSnapshot, readWal, appendWal, writeSnapshot, truncateWal };
