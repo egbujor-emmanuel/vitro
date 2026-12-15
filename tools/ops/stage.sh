@@ -17,7 +17,7 @@ CHECKS=$WORK/checks
 git -C "$KIT" pull -q --ff-only 2>/dev/null || echo "kit: no update fetched"
 echo "kit at $(git -C "$KIT" log -1 --format='%h %ad' --date=short)"
 mkdir -p "$OPS" "$CHECKS" "$WORK/watchdog"
-bash "$here/snap.sh" > /dev/null   # starts the daemon if it is down
+timeout 60 bash "$here/snap.sh" > /dev/null 2>&1 || true   # starts the daemon if it is down
 for i in $(seq 1 30); do band daemon status 2>/dev/null | grep -q "^daemon running" && break; sleep 2; done
 (cd /workspaces/vitro && bash tools/seats.sh /workspaces > "$OPS/seats-s$N.log" 2>&1) || { tail -5 "$OPS/seats-s$N.log"; exit 1; }
 echo "seats refreshed"
@@ -36,7 +36,7 @@ REPO=$REPO
 WAKES=$WORK/watchdog/wakes-judged-s$N.log
 SINCE_MS=$(( $(date +%s) * 1000 ))
 ENV
-bash "$here/snap.sh" | grep KEEPER || true
+timeout 60 bash "$here/snap.sh" > "$OPS/snap-s$N.out" 2>&1 || true   # starts the watchdog; never wait on it
 
 if [ "$N" = 1 ]; then
   previous='none'
