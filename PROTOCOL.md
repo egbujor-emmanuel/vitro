@@ -49,6 +49,7 @@ A handoff must let its receiver act with no other message. It states:
 | TASK | coordinator → one seat | a P3 handoff |
 | LEDGER | coordinator → all | the numbered list of every requirement in the stage, each tagged EXPLICIT / IMPLIED / ASSUMPTION, with how it will be evidenced |
 | SUITE SEALED | verifier → coordinator, gate | suite commit, sha256 of the suite, count of cases per ledger item; written before reading any product file of the stage |
+| SUITE AMENDED | verifier → coordinator, gate | the new suite commit and sha256, the finding or ruling that caused the change, the cases added or changed; the earlier sealed suite stays in history |
 | CANDIDATE `<sha>` | builder → coordinator, verifier, gate, and every reviewer the plan names | the exact commit, what it covers by ledger id, how to build and run it, the builder's own checks (labelled self-checks; they count for nothing) |
 | SCORE `<sha>` | measurer → coordinator, gate, the builders | baseline and candidate figures on the public and holdout input sets, spread, rule breaks, slowest response, and the share of the achievable gap closed |
 | LOOK `<sha>` | customer → coordinator, builder | what a user sees in each required state, at narrow and wide widths, with screenshots and measured contrast |
@@ -59,7 +60,7 @@ A handoff must let its receiver act with no other message. It states:
 | QUESTION | any → coordinator | one question, with the options and the evidence for each |
 | BLOCKED | any → coordinator | what was tried, the exact error, what would unblock it |
 | STAGE CLOSED | coordinator → all | the accepted sha, the seal receipt, open risks |
-| FINAL REPORT | coordinator → all | per stage: accepted sha, seal, rulings, rejects, open risks |
+| FINAL REPORT | coordinator → all | per stage: accepted sha, seal, rulings, rejects, the first sealed suite and each amendment with its cause and its result on the accepted sha, open risks |
 
 ## P5. Stages run strictly in order
 

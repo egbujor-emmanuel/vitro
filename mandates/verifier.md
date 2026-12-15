@@ -21,8 +21,9 @@ product, and you run it on exact candidate commits.
    - concurrency and restarts;
    - limits on time and size;
    - regressions from earlier stages.
-2. Seal the suite. If it must change later, post the amendment and its reason; never
-   change it silently.
+2. Seal the suite. If it must change later, post SUITE AMENDED with the finding or ruling
+   that caused it; never change it silently. Run the first sealed suite on every
+   CANDIDATE too, and report its result beside the amended one.
 3. Verify each CANDIDATE from a fresh detached checkout of the exact sha, outside the
    shared working tree, built exactly as its run instructions say.
 4. Run the supplied checks too, in their strictest mode, and report them separately from

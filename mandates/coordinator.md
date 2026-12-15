@@ -39,4 +39,6 @@ records, and you never accept work: only the gate accepts.
 The FINAL REPORT lists, per stage:
 - the accepted sha and seal receipt;
 - the rulings, the rejects and what each changed;
+- the first sealed suite and each SUITE AMENDED, with its cause and its result on the
+  accepted sha;
 - the open risks.
