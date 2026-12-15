@@ -5,19 +5,21 @@ STAGE="$ROOT/stage-1"
 SCRATCH="$ROOT/.scratch/verifier"
 NAME="exposure-s1-verifier-$$"
 NETWORK="$NAME-net"
+IMAGE="$NAME-image"
 mkdir -p "$SCRATCH/data"
 cleanup() {
   docker rm -f "$NAME" >/dev/null 2>&1 || true
   docker network rm "$NETWORK" >/dev/null 2>&1 || true
+  docker image rm "$IMAGE" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 cd "$STAGE"
-docker build -t exposure-s1-verify .
+docker build -t "$IMAGE" .
 docker network create "$NETWORK" >/dev/null
 PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
 docker run -d --name "$NAME" --network "$NETWORK" --cpus 2 --memory 3g \
   -e PORT=8080 -p "127.0.0.1:$PORT:8080" \
-  -v "$SCRATCH/data:/data" exposure-s1-verify >/dev/null
+  -v "$SCRATCH/data:/data" "$IMAGE" >/dev/null
 export EXPOSURE_BASE_URL="http://127.0.0.1:$PORT"
 export EXPOSURE_CONTAINER="$NAME"
 export PYTHONDONTWRITEBYTECODE=1
