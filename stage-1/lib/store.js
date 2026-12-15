@@ -9,6 +9,8 @@ const WAL_FILE = path.join(DATA_DIR, 'wal.log');
 
 let dirReady = false;
 let walFd = null;
+let walBuffer = [];
+let walFlushScheduled = false;
 
 function ensureDir() {
   if (dirReady) return;
@@ -29,6 +31,23 @@ function fsyncDir() {
   } catch (e) {
     // directory fsync unsupported: best effort
   }
+}
+
+function flushWalBuffer() {
+  if (walBuffer.length === 0) return;
+  ensureWalFd();
+  const data = walBuffer.join('');
+  walBuffer = [];
+  walFlushScheduled = false;
+  fs.writeSync(walFd, data);
+  fs.fsyncSync(walFd);
+}
+
+function scheduleWalFlush() {
+  if (walFlushScheduled) return;
+  walFlushScheduled = true;
+  // Flush on next tick to batch multiple requests
+  process.nextTick(flushWalBuffer);
 }
 
 function loadSnapshot() {
@@ -59,16 +78,17 @@ function readWal() {
   return entries;
 }
 
-// One append + fsync per mutating request: cost is O(request), not O(state).
-// Keeps WAL file descriptor open for performance; fsync ensures durability.
+// Batched WAL append with group commit: collects entries per event loop tick
+// and fsyncs once. Provides crash safety with throughput.
 function appendWal(entry) {
-  ensureWalFd();
-  fs.writeSync(walFd, JSON.stringify(entry) + '\n');
-  fs.fsyncSync(walFd);
+  walBuffer.push(JSON.stringify(entry) + '\n');
+  scheduleWalFlush();
 }
 
 // Crash-safe snapshot: write tmp, fsync, rename, fsync directory.
 function writeSnapshot(state) {
+  // Flush any pending WAL entries before snapshot
+  flushWalBuffer();
   ensureDir();
   const tmp = SNAP_FILE + '.tmp';
   const fd = fs.openSync(tmp, 'w');
@@ -83,6 +103,7 @@ function writeSnapshot(state) {
 }
 
 function truncateWal() {
+  flushWalBuffer();
   ensureDir();
   if (walFd !== null) {
     fs.closeSync(walFd);
