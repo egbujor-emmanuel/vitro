@@ -83,10 +83,12 @@ jobs:
           pkill -f tools/ops/autopilot.sh; pkill -f tools/watchdog.py
           band daemon stop 2>/dev/null || pkill -f 'band daemon run'
           sleep 5; pkill -f 'opencode acp'; pkill -f 'claude --print'; pkill -f acp_noop.py; sleep 2
-          cd / && tar czf /tmp/factory-state.tgz --ignore-failed-read --exclude=.venv $STATE_PATHS 2>/dev/null
-          ls -l /tmp/factory-state.tgz
+          cd / && tar czf /workspaces/factory-state.tgz --ignore-failed-read --exclude=.venv $STATE_PATHS 2>/dev/null
+          ls -l /workspaces/factory-state.tgz
           EOF
-          gh codespace cp -c "$CODESPACE" remote:/tmp/factory-state.tgz /tmp/factory-state.tgz
+          # gh codespace cp reaches /workspaces on the codespace, not its /tmp
+          gh codespace cp -c "$CODESPACE" remote:/workspaces/factory-state.tgz /tmp/factory-state.tgz
+          ls -l /tmp/factory-state.tgz
           gh codespace stop -c "$CODESPACE"
 
       - name: Restore state from the previous shift
