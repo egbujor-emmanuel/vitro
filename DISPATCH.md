@@ -43,4 +43,10 @@ Finish with the FINAL REPORT for this stage.
 |---|---|---|
 | Specification | `vitro/specs/verifier/stage-<N>.md` | the track's `spec/stage-<N>.md` |
 | Checks | none | the track's harness command, as the participant guide gives it |
-| Seal command | `none` until the band has built `vitro seal` | the `vitro seal` the band built |
+| Seal command | `none` until the band has built `vitro seal` | `none`: the band's VITRO reached stage 1 only (`vitro report`, `vitro problems`) |
+
+On the factory machine, `bash tools/ops/stage.sh <N> [--post]` opens a judged stage: it refreshes the kit
+and every seat's instructions, creates the stage's own room named `VITRO JUDGED stage <N>`, points the
+watchdog at it, and writes this dispatch filled in (`/workspaces/band-work/ops/dispatch-s<N>.txt`). With
+`--post` it sends the dispatch as the human, so the message cannot land in the wrong room.
+
