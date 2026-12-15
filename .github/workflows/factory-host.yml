@@ -20,7 +20,7 @@ on:
         default: "false"
 
 permissions:
-  contents: read
+  contents: write   # the factory-status branch only
   actions: write
 
 concurrency:
@@ -134,12 +134,30 @@ jobs:
           HOME: /home/vscode
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          STATUS_TOKEN: ${{ github.token }}
         run: |
+          set +e   # a failed tick or status push must not end the shift
           cd /workspaces/vitro
+          # A job's log is unreadable until the job ends, so each tick also force-pushes one
+          # STATUS.txt (autopilot state, tick, the room's latest posts) to the factory-status branch.
+          mkdir -p /tmp/status && git -C /tmp/status init -q && git -C /tmp/status checkout -q --orphan factory-status
+          git -C /tmp/status config user.name factory-host; git -C /tmp/status config user.email factory-host@users.noreply.github.com
+          status() {
+            ( . tools/ops/current.sh
+              echo "shift run $GITHUB_RUN_ID, $(date -u +%FT%TZ)"; cat "$OPS/autopilot.state"; echo "--- tick"; echo "$1"
+              echo "--- room $ROOM (newest first, watchdog wakes hidden)"
+              band room messages "$ROOM" --type text 2>/dev/null | grep "^20" | grep -v "watchdog (Agent)" | head -25 | cut -c1-700
+              echo "--- provider errors, last 100"; band room messages "$ROOM" --type error 2>/dev/null | grep -c "^20"
+            ) > /tmp/status/STATUS.txt 2>&1
+            git -C /tmp/status add STATUS.txt && git -C /tmp/status commit -qm status --amend --allow-empty 2>/dev/null \
+              || git -C /tmp/status commit -qm status
+            git -C /tmp/status push -qf "https://x-access-token:$STATUS_TOKEN@github.com/$GITHUB_REPOSITORY" factory-status || true
+          }
           start=$(date +%s); finished=no
           while :; do
             out=$(timeout 120 bash tools/ops/tick.sh 2>&1 || true)
             echo "$(date -u +%T) $(echo "$out" | head -3 | tr '\n' ' ' | cut -c1-200)"
+            status "$out"
             case "$out" in DONE*|FAILED*) finished=yes; break;; esac
             [ $(( $(date +%s) - start )) -ge "$HOLD_SECONDS" ] && break
             sleep "$TICK_SECONDS"
@@ -151,14 +169,16 @@ jobs:
         env:
           HOME: /home/vscode
         run: |
+          set +e   # pkill returns 1 when nothing matches; the state must still be saved
           [ -f /tmp/state-unpacked ] || exit 0
           pkill -f tools/ops/autopilot.sh; pkill -f tools/watchdog.py
           band daemon stop 2>/dev/null || pkill -f 'band daemon run'
           sleep 5; pkill -f 'opencode acp'; pkill -f 'claude --print'; pkill -f acp_noop.py; sleep 2
           cd / && tar czf /tmp/factory-state.tgz --ignore-failed-read --exclude=.venv $STATE_PATHS 2>/dev/null
-          ls -l /tmp/factory-state.tgz
+          gzip -t /tmp/factory-state.tgz && ls -l /tmp/factory-state.tgz
 
       - name: Save state for the next shift
+        id: save
         if: always() && inputs.dry_run != 'true'
         uses: actions/cache/save@v4
         with:
@@ -166,7 +186,7 @@ jobs:
           key: factory-state-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Start the next shift
-        if: inputs.dry_run != 'true' && steps.hold.outputs.finished == 'no'
+        if: "!cancelled() && inputs.dry_run != 'true' && steps.save.outcome == 'success' && steps.hold.outputs.finished != 'yes'"
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run factory-host.yml --ref "$GITHUB_REF_NAME" -f source=cache
