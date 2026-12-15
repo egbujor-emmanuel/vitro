@@ -57,10 +57,24 @@ function rebuildExposureIndex(st) {
   }
 }
 
+// Rebuild canonical pkgIndex from advisories (for validation)
+function rebuildCanonicalPkgIndex(st) {
+  const canonical = {};
+  for (const advId of Object.keys(st.advisories)) {
+    const adv = st.advisories[advId];
+    if (!canonical[adv.package]) canonical[adv.package] = new Set();
+    canonical[adv.package].add(advId);
+  }
+  return canonical;
+}
+
 rebuildPkgIndexSets(state);
 rebuildExposureIndex(state);
 
 let opSeq = (typeof state.applied_seq === 'number' && state.applied_seq > 0) ? state.applied_seq : 0;
+
+// Mutex for state-replacing operations (import, reset)
+let stateReplaceLock = Promise.resolve();
 
 // Replay the write-ahead log over the snapshot. Entries at or before the
 // snapshot's applied_seq are already reflected in it.
@@ -228,28 +242,36 @@ async function handle(req, res) {
     return;
   }
   if (route.name === 'reset') {
-    const r = svc.doReset(parsedBody);
-    if (r.replaceState) {
-      r.replaceState.applied_seq = opSeq;
-      state = r.replaceState;
-      rebuildPkgIndexSets(state);
-      rebuildExposureIndex(state);
-      store.writeSnapshot(state);
-      store.truncateWal();
-    }
-    send(res, r.status, r.body);
+    const doReset = async () => {
+      const r = svc.doReset(parsedBody);
+      if (r.replaceState) {
+        r.replaceState.applied_seq = opSeq;
+        state = r.replaceState;
+        rebuildPkgIndexSets(state);
+        rebuildExposureIndex(state);
+        store.writeSnapshot(state);
+        store.truncateWal();
+      }
+      send(res, r.status, r.body);
+    };
+    stateReplaceLock = stateReplaceLock.then(doReset, doReset);
+    await stateReplaceLock;
     return;
   }
   if (route.name === 'import') {
-    const r = svc.doImport(parsedBody);
-    if (r.replaceState) {
-      r.replaceState.applied_seq = opSeq;
-      state = r.replaceState;
-      // doImport already rebuilds pkgIndex Sets
-      store.writeSnapshot(state);
-      store.truncateWal();
-    }
-    send(res, r.status, r.body);
+    const doImport = async () => {
+      const r = svc.doImport(parsedBody);
+      if (r.replaceState) {
+        r.replaceState.applied_seq = opSeq;
+        state = r.replaceState;
+        // doImport already rebuilds pkgIndex Sets
+        store.writeSnapshot(state);
+        store.truncateWal();
+      }
+      send(res, r.status, r.body);
+    };
+    stateReplaceLock = stateReplaceLock.then(doImport, doImport);
+    await stateReplaceLock;
     return;
   }
   if (route.name === 'export') {
@@ -316,19 +338,24 @@ async function handle(req, res) {
     return;
   }
 
-  // state + apply
+  // state + apply - serialize with state-replacing operations
   let r = null;
-  if (route.name === 'tokens') r = svc.applyTokens(state, v.parsed);
-  else if (route.name === 'releases') r = svc.applyReleases(state, v.parsed);
-  else if (route.name === 'advisories') r = svc.applyAdvisories(state, v.parsed);
-  else if (route.name === 'exploited') r = svc.applyExploited(state, m[1], v.parsed);
-  else if (route.name === 'scans') r = svc.applyScan(state, dep, v.parsed);
-  else if (route.name === 'changes') r = svc.applyChanges(state, dep, v.parsed);
-  else if (route.name === 'plans') r = svc.applyPlans(state, v.parsed);
-  r.apply = true;
-  if (dep) r.depId = dep.deployment_id;
-  if (adv) r.advId = adv.advisory_id;
-  await recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, v.parsed);
+  const doMutate = async () => {
+    if (route.name === 'tokens') r = svc.applyTokens(state, v.parsed);
+    else if (route.name === 'releases') r = svc.applyReleases(state, v.parsed);
+    else if (route.name === 'advisories') r = svc.applyAdvisories(state, v.parsed);
+    else if (route.name === 'exploited') r = svc.applyExploited(state, m[1], v.parsed);
+    else if (route.name === 'scans') r = svc.applyScan(state, dep, v.parsed);
+    else if (route.name === 'changes') r = svc.applyChanges(state, dep, v.parsed);
+    else if (route.name === 'plans') r = svc.applyPlans(state, v.parsed);
+    r.apply = true;
+    if (dep) r.depId = dep.deployment_id;
+    if (adv) r.advId = adv.advisory_id;
+    await recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, v.parsed);
+  };
+  // Queue this mutation behind any ongoing state-replacing operation
+  stateReplaceLock = stateReplaceLock.then(doMutate, doMutate);
+  await stateReplaceLock;
 }
 
 async function recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, parsed) {

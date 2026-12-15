@@ -495,9 +495,38 @@ function validateServiceDocument(st) {
     }
   }
   // Validate pkgIndex: object mapping package names to arrays of advisory IDs
-  for (const pkg of Object.keys(st.pkgIndex)) {
+  // Also verify it matches the canonical index derived from advisories
+  const canonicalPkgIndex = {};
+  for (const advId of Object.keys(st.advisories)) {
+    const adv = st.advisories[advId];
+    if (!canonicalPkgIndex[adv.package]) canonicalPkgIndex[adv.package] = [];
+    canonicalPkgIndex[adv.package].push(advId);
+  }
+  // Sort for consistent comparison
+  for (const pkg of Object.keys(canonicalPkgIndex)) {
+    canonicalPkgIndex[pkg].sort();
+  }
+  const providedPkgIndex = st.pkgIndex;
+  // Compare keys
+  const canonicalKeys = Object.keys(canonicalPkgIndex).sort();
+  const providedKeys = Object.keys(providedPkgIndex).sort();
+  if (canonicalKeys.length !== providedKeys.length) return null;
+  for (let i = 0; i < canonicalKeys.length; i++) {
+    if (canonicalKeys[i] !== providedKeys[i]) return null;
+  }
+  // Compare values
+  for (const pkg of canonicalKeys) {
+    const canonicalAdvIds = canonicalPkgIndex[pkg].slice().sort();
+    const providedAdvIds = providedPkgIndex[pkg].slice().sort();
+    if (canonicalAdvIds.length !== providedAdvIds.length) return null;
+    for (let j = 0; j < canonicalAdvIds.length; j++) {
+      if (canonicalAdvIds[j] !== providedAdvIds[j]) return null;
+    }
+  }
+  // Also verify each provided entry refers to existing advisory with matching package
+  for (const pkg of Object.keys(providedPkgIndex)) {
     if (!NAME_RE.test(pkg)) return null;
-    const advIds = st.pkgIndex[pkg];
+    const advIds = providedPkgIndex[pkg];
     if (!Array.isArray(advIds)) return null;
     for (const advId of advIds) {
       if (typeof advId !== 'string' || !ID_RE.test(advId)) return null;
