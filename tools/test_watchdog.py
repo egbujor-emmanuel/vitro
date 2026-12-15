@@ -52,3 +52,58 @@ def test_no_seat_when_no_turn_ended_in_window() -> None:
     at = parse_time("2026-12-14T19:30:00Z")
     ends = {"coordinator": [parse_time("2026-12-14T19:35:50.689Z")]}
     assert failed_seat(at, ends) is None
+
+
+
+class _Stop(Exception):
+    pass
+
+
+def _drive(monkeypatch, failures, ends, start, stop):
+    """Run main() from `start` to `stop` against logs that grow with the clock; return wakes."""
+    import watchdog
+
+    clock = {"now": start}
+    woken: list[str] = []
+    monkeypatch.setattr(
+        watchdog, "rejections", lambda room: [t for t in failures if t <= clock["now"]]
+    )
+    monkeypatch.setattr(
+        watchdog,
+        "turn_ends",
+        lambda owner, seat, room: [t for t in ends.get(seat, []) if t <= clock["now"]],
+    )
+    monkeypatch.setattr(watchdog, "wake", lambda room, owner, seat, log, n: woken.append(seat))
+    monkeypatch.setattr(watchdog.time, "time", lambda: clock["now"])
+
+    def sleep(seconds):
+        clock["now"] += seconds
+        if clock["now"] >= stop:
+            raise _Stop
+
+    monkeypatch.setattr(watchdog.time, "sleep", sleep)
+    try:
+        watchdog.main(ROOM, "owner", "unused.log", ["coordinator", "verifier"])
+    except _Stop:
+        pass
+    return woken
+
+
+FAILURE_0152 = parse_time("2026-12-15T01:52:23.833771Z")
+END_0152 = parse_time("2026-12-15T01:52:23.960050854Z")  # the turn that failure ended
+
+
+def test_clean_turn_before_the_failure_does_not_cancel_its_wake(monkeypatch) -> None:
+    # Real case from run 3c: the coordinator finished a clean turn at 01:40, then a 503 at
+    # 01:52:23 ended its next turn. The wake must still go out after the 60 s backoff.
+    ends = {"coordinator": [parse_time("2026-12-15T01:40:00Z"), END_0152]}
+    start = parse_time("2026-12-15T01:30:00Z")
+    woken = _drive(monkeypatch, [FAILURE_0152], ends, start, FAILURE_0152 + 200)
+    assert woken == ["coordinator"]
+
+
+def test_clean_turn_after_the_failure_cancels_its_wake(monkeypatch) -> None:
+    ends = {"coordinator": [END_0152, parse_time("2026-12-15T01:52:40Z")]}
+    start = parse_time("2026-12-15T01:30:00Z")
+    woken = _drive(monkeypatch, [FAILURE_0152], ends, start, FAILURE_0152 + 200)
+    assert woken == []

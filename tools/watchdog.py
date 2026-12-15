@@ -107,14 +107,15 @@ def main(room: str, owner: str, wake_log: str, seats: list[str]) -> None:
     # stage with an occasional rate limit never runs out of wakes; a seat that fails
     # MAX_WAKES times in a row is left alone.
     streak: dict[str, int] = {seat: 0 for seat in seats}
-    last_wake: dict[str, float] = {seat: time.time() for seat in seats}
+    # Time of each seat's latest provider failure: only a clean turn after it counts as recovery.
+    last_failure: dict[str, float] = {seat: time.time() for seat in seats}
     due: list[tuple[float, str]] = []
     next_slot = 0.0
     while True:
         failures = rejections(room)
         ends = {seat: turn_ends(owner, seat, room) for seat in seats}
         for seat in seats:
-            if streak[seat] and clean_turn_since(ends[seat], failures, last_wake[seat]):
+            if streak[seat] and clean_turn_since(ends[seat], failures, last_failure[seat]):
                 # The seat recovered on its own (another message woke it): drop its queued wake.
                 streak[seat] = 0
                 due = [d for d in due if d[1] != seat]
@@ -125,6 +126,7 @@ def main(room: str, owner: str, wake_log: str, seats: list[str]) -> None:
             if seat is None:
                 continue  # turn end not logged yet; look again next poll
             handled.add(at)
+            last_failure[seat] = max(last_failure[seat], at)
             if streak[seat] < MAX_WAKES and all(s != seat for _, s in due):
                 due.append((time.time() + BACKOFF_SECONDS[streak[seat]], seat))
                 streak[seat] += 1
@@ -134,7 +136,6 @@ def main(room: str, owner: str, wake_log: str, seats: list[str]) -> None:
                 break  # space wakes apart so they do not hit the provider together
             due.remove((when, seat))
             wake(room, owner, seat, wake_log, streak[seat])
-            last_wake[seat] = now
             next_slot = now + WAKE_SPACING_SECONDS
         time.sleep(POLL_SECONDS)
 
