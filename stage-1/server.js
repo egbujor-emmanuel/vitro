@@ -31,6 +31,35 @@ const ROUTES = [
 
 let state = store.loadSnapshot();
 if (!state || state.fmt !== svc.FMT) state = svc.freshState();
+
+// Rebuild pkgIndex Sets from array form (after snapshot load or import)
+function rebuildPkgIndexSets(st) {
+  if (st.pkgIndex) {
+    for (const pkg of Object.keys(st.pkgIndex)) {
+      if (Array.isArray(st.pkgIndex[pkg])) {
+        st.pkgIndex[pkg] = new Set(st.pkgIndex[pkg]);
+      }
+    }
+  }
+}
+
+// Rebuild exposureIndex from exposures array
+function rebuildExposureIndex(st) {
+  st.exposureIndex = {};
+  if (st.exposures) {
+    for (let i = 0; i < st.exposures.length; i++) {
+      const exp = st.exposures[i];
+      if (exp.closed_day === null) {
+        if (!st.exposureIndex[exp.deployment_id]) st.exposureIndex[exp.deployment_id] = {};
+        st.exposureIndex[exp.deployment_id][exp.advisory_id] = i;
+      }
+    }
+  }
+}
+
+rebuildPkgIndexSets(state);
+rebuildExposureIndex(state);
+
 let opSeq = (typeof state.applied_seq === 'number' && state.applied_seq > 0) ? state.applied_seq : 0;
 
 // Replay the write-ahead log over the snapshot. Entries at or before the
@@ -67,6 +96,9 @@ for (const e of store.readWal()) {
     break; // torn or inconsistent tail: stop replay
   }
 }
+// Rebuild indexes after WAL replay (in case snapshot had arrays)
+rebuildPkgIndexSets(state);
+rebuildExposureIndex(state);
 // Startup compaction: fold the log into the snapshot.
 store.writeSnapshot(state);
 store.truncateWal();
@@ -200,6 +232,8 @@ async function handle(req, res) {
     if (r.replaceState) {
       r.replaceState.applied_seq = opSeq;
       state = r.replaceState;
+      rebuildPkgIndexSets(state);
+      rebuildExposureIndex(state);
       store.writeSnapshot(state);
       store.truncateWal();
     }
@@ -211,6 +245,7 @@ async function handle(req, res) {
     if (r.replaceState) {
       r.replaceState.applied_seq = opSeq;
       state = r.replaceState;
+      // doImport already rebuilds pkgIndex Sets
       store.writeSnapshot(state);
       store.truncateWal();
     }
@@ -277,7 +312,7 @@ async function handle(req, res) {
   const day = v.parsed.day;
   if (day < state.highest_day) {
     const r = { status: 409, body: svc.err('stale_time', 'stale day'), record: true };
-    recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, null);
+    await recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, null);
     return;
   }
 
@@ -293,10 +328,10 @@ async function handle(req, res) {
   r.apply = true;
   if (dep) r.depId = dep.deployment_id;
   if (adv) r.advId = adv.advisory_id;
-  recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, v.parsed);
+  await recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, v.parsed);
 }
 
-function recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, parsed) {
+async function recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, parsed) {
   if (r.advanceDay !== undefined && r.advanceDay > state.highest_day) {
     state.highest_day = r.advanceDay;
   }
@@ -323,7 +358,7 @@ function recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, 
       advId: r.advId || null
     };
     // fsync the WAL before the response: crash-safe per §2.
-    store.appendWal(entry);
+    await store.appendWalSync(entry);
     state.applied_seq = opSeq;
   }
   send(res, r.status, r.body);

@@ -12,6 +12,10 @@ let walFd = null;
 let walBuffer = [];
 let walFlushTimer = null;
 
+// Group commit: array of {entry, resolve, reject} waiting for fsync
+let groupCommitQueue = [];
+let groupCommitScheduled = false;
+
 function ensureDir() {
   if (dirReady) return;
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -46,10 +50,77 @@ function flushWalBuffer() {
   fs.fsyncSync(walFd);
 }
 
-function scheduleWalFlush() {
-  if (walFlushTimer !== null) return;
-  // Flush every 5ms or when buffer reaches 10 entries (checked in appendWal)
-  walFlushTimer = setTimeout(flushWalBuffer, 5);
+// Group commit: flush all queued entries and resolve their promises
+function flushGroupCommit() {
+  if (groupCommitQueue.length === 0) {
+    groupCommitScheduled = false;
+    return;
+  }
+  ensureWalFd();
+  const batch = groupCommitQueue.splice(0);
+  const data = batch.map(({entry}) => JSON.stringify(entry) + '\n').join('');
+  try {
+    fs.writeSync(walFd, data);
+    fs.fsyncSync(walFd);
+    fsyncDir();
+    for (const {resolve} of batch) resolve();
+  } catch (err) {
+    for (const {reject} of batch) reject(err);
+  }
+  groupCommitScheduled = false;
+}
+
+// Schedule group commit flush
+function scheduleGroupCommitFlush() {
+  if (groupCommitScheduled) return;
+  groupCommitScheduled = true;
+  // Use a timer to allow batching of concurrent requests
+  // 2ms allows larger batches while still meeting sub-second deadlines
+  setTimeout(flushGroupCommit, 2);
+}
+
+// Synchronous append with group commit: returns promise that resolves after fsync
+function appendWalSync(entry) {
+  return new Promise((resolve, reject) => {
+    groupCommitQueue.push({entry, resolve, reject});
+    // If batch is large enough, flush immediately (synchronously)
+    if (groupCommitQueue.length >= 100) {
+      flushGroupCommit();
+    } else {
+      scheduleGroupCommitFlush();
+    }
+  });
+}
+
+// Crash-safe snapshot: write tmp, fsync, rename, fsync directory.
+function writeSnapshot(state) {
+  // Flush any pending group commits before snapshot
+  if (groupCommitQueue.length > 0) {
+    flushGroupCommit();
+  }
+  ensureDir();
+  const tmp = SNAP_FILE + '.tmp';
+  const fd = fs.openSync(tmp, 'w');
+  try {
+    // Convert Sets to arrays for JSON serialization
+    function cloneWithSets(obj) {
+      if (obj === null || typeof obj !== 'object') return obj;
+      if (obj instanceof Set) return Array.from(obj);
+      if (Array.isArray(obj)) return obj.map(cloneWithSets);
+      const cloned = {};
+      for (const k of Object.keys(obj)) {
+        cloned[k] = cloneWithSets(obj[k]);
+      }
+      return cloned;
+    }
+    const serializable = cloneWithSets(state);
+    fs.writeSync(fd, JSON.stringify(serializable));
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+  fs.renameSync(tmp, SNAP_FILE);
+  fsyncDir();
 }
 
 function loadSnapshot() {
@@ -80,41 +151,10 @@ function readWal() {
   return entries;
 }
 
-// Batched WAL append with group commit: collects entries for ~5ms or 10 entries
-// and fsyncs once. Provides crash safety with high throughput.
-function appendWal(entry) {
-  walBuffer.push(JSON.stringify(entry) + '\n');
-  if (walBuffer.length >= 10) {
-    flushWalBuffer();
-  } else {
-    scheduleWalFlush();
-  }
-}
-
-// Crash-safe snapshot: write tmp, fsync, rename, fsync directory.
-function writeSnapshot(state) {
-  // Flush any pending WAL entries before snapshot
-  if (walFlushTimer !== null) {
-    clearTimeout(walFlushTimer);
-    flushWalBuffer();
-  }
-  ensureDir();
-  const tmp = SNAP_FILE + '.tmp';
-  const fd = fs.openSync(tmp, 'w');
-  try {
-    fs.writeSync(fd, JSON.stringify(state));
-    fs.fsyncSync(fd);
-  } finally {
-    fs.closeSync(fd);
-  }
-  fs.renameSync(tmp, SNAP_FILE);
-  fsyncDir();
-}
-
 function truncateWal() {
-  if (walFlushTimer !== null) {
-    clearTimeout(walFlushTimer);
-    flushWalBuffer();
+  // Flush any pending group commits before truncate
+  if (groupCommitQueue.length > 0) {
+    flushGroupCommit();
   }
   ensureDir();
   if (walFd !== null) {
@@ -132,4 +172,4 @@ function truncateWal() {
   walFd = fs.openSync(WAL_FILE, 'a');
 }
 
-module.exports = { loadSnapshot, readWal, appendWal, writeSnapshot, truncateWal };
+module.exports = { loadSnapshot, readWal, appendWalSync, writeSnapshot, truncateWal };

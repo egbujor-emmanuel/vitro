@@ -40,6 +40,7 @@ function freshState() {
     advisories: {},
     plans: {},
     exposures: [],
+    exposureIndex: {},  // deployment_id -> advisory_id -> exposure index in exposures array
     used_tokens: {},
     idempotency: {},
     applied_seq: 0,
@@ -111,15 +112,20 @@ function deploymentView(dep) {
 }
 
 function findOpenExposure(state, depId, advId) {
-  for (const e of state.exposures) {
-    if (e.closed_day === null && e.deployment_id === depId && e.advisory_id === advId) return e;
+  const depIndex = state.exposureIndex[depId];
+  if (!depIndex) return null;
+  const expIdx = depIndex[advId];
+  if (expIdx === undefined) return null;
+  const exp = state.exposures[expIdx];
+  if (exp && exp.closed_day === null && exp.deployment_id === depId && exp.advisory_id === advId) {
+    return exp;
   }
   return null;
 }
 
 function openExposure(state, depId, advId, pkg, version, day) {
   const adv = state.advisories[advId];
-  state.exposures.push({
+  const exp = {
     deployment_id: depId,
     advisory_id: advId,
     package: pkg,
@@ -127,7 +133,11 @@ function openExposure(state, depId, advId, pkg, version, day) {
     opened_day: day,
     fix_by: day + tier(adv.severity),
     closed_day: null
-  });
+  };
+  const idx = state.exposures.length;
+  state.exposures.push(exp);
+  if (!state.exposureIndex[depId]) state.exposureIndex[depId] = {};
+  state.exposureIndex[depId][advId] = idx;
 }
 
 function inRangeParsed(r, pv) {
@@ -151,16 +161,21 @@ function onScan(state, dep, newPackages, day) {
   const oldPackages = dep.packages;
   dep.packages = newPackages;
   dep.last_scan_day = day;
-  const touchedAdvisoryIds = new Set();
+  // Use an array and deduplicate manually to avoid Set allocation
+  const touchedAdvisoryIds = [];
   for (const pkg of Object.keys(oldPackages)) {
     const advIds = state.pkgIndex[pkg];
-    if (advIds) for (const id of advIds) touchedAdvisoryIds.add(id);
+    if (advIds) for (const id of advIds) touchedAdvisoryIds.push(id);
   }
   for (const pkg of Object.keys(newPackages)) {
     const advIds = state.pkgIndex[pkg];
-    if (advIds) for (const id of advIds) touchedAdvisoryIds.add(id);
+    if (advIds) for (const id of advIds) touchedAdvisoryIds.push(id);
   }
+  // Deduplicate
+  const seen = new Set();
   for (const advId of touchedAdvisoryIds) {
+    if (seen.has(advId)) continue;
+    seen.add(advId);
     const adv = state.advisories[advId];
     const open = findOpenExposure(state, dep.deployment_id, advId);
     const newHold = holdsForAdvisory(adv, newPackages);
@@ -497,6 +512,23 @@ function doImport(body) {
   if (!validateServiceDocument(body)) return fail('not a service document');
   const copy = JSON.parse(JSON.stringify(body));
   copy.applied_seq = 0;
+  // Rebuild pkgIndex Sets from the canonical array form
+  if (copy.pkgIndex) {
+    for (const pkg of Object.keys(copy.pkgIndex)) {
+      if (Array.isArray(copy.pkgIndex[pkg])) {
+        copy.pkgIndex[pkg] = new Set(copy.pkgIndex[pkg]);
+      }
+    }
+  }
+  // Rebuild exposureIndex from exposures array
+  copy.exposureIndex = {};
+  for (let i = 0; i < copy.exposures.length; i++) {
+    const exp = copy.exposures[i];
+    if (exp.closed_day === null) {
+      if (!copy.exposureIndex[exp.deployment_id]) copy.exposureIndex[exp.deployment_id] = {};
+      copy.exposureIndex[exp.deployment_id][exp.advisory_id] = i;
+    }
+  }
   return { status: 204, body: null, replaceState: copy, replacePersist: true };
 }
 
@@ -825,15 +857,20 @@ function handleSummary(state) {
 }
 
 function serializeStateForExport(state) {
-  const copy = JSON.parse(JSON.stringify(state));
-  if (copy.pkgIndex) {
-    for (const pkg of Object.keys(copy.pkgIndex)) {
-      if (copy.pkgIndex[pkg] && typeof copy.pkgIndex[pkg] === 'object' && !Array.isArray(copy.pkgIndex[pkg])) {
-        copy.pkgIndex[pkg] = Array.from(copy.pkgIndex[pkg]);
-      }
+  // Deep clone with Sets converted to arrays, excluding runtime-only fields
+  function cloneWithSets(obj) {
+    if (obj === null || typeof obj !== 'object') return obj;
+    if (obj instanceof Set) return Array.from(obj);
+    if (Array.isArray(obj)) return obj.map(cloneWithSets);
+    const cloned = {};
+    for (const k of Object.keys(obj)) {
+      // Skip runtime-only indexes
+      if (k === 'exposureIndex') continue;
+      cloned[k] = cloneWithSets(obj[k]);
     }
+    return cloned;
   }
-  return copy;
+  return cloneWithSets(state);
 }
 
 module.exports = {
