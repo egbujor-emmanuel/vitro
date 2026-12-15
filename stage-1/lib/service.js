@@ -657,17 +657,20 @@ function applyExploited(state, advisoryId, p) {
 function validateScan(body) {
   if (!validDay(body)) return fail('bad day');
   if (!checkNoExtra(body, ['day','packages'])) return fail('unknown field');
-  if (!Array.isArray(body.packages)) return fail('bad packages');
+  const packages = body.packages;
+  if (!Array.isArray(packages)) return fail('bad packages');
   const newPackages = {};
-  for (const item of body.packages) {
-    if (typeof item !== 'object' || item === null || Array.isArray(item) ||
-        !checkNoExtra(item, ['package', 'version'])) {
-      return fail('bad package entry');
-    }
-    if (typeof item.package !== 'string' || !NAME_RE.test(item.package)) return fail('bad package');
-    if (parseVersion(item.version) === null) return fail('bad version');
-    if (item.package in newPackages) return fail('duplicate package');
-    newPackages[item.package] = item.version;
+  for (let i = 0, len = packages.length; i < len; i++) {
+    const item = packages[i];
+    if (typeof item !== 'object' || item === null || Array.isArray(item)) return fail('bad package entry');
+    const keys = Object.keys(item);
+    if (keys.length !== 2 || keys[0] !== 'package' || keys[1] !== 'version') return fail('bad package entry');
+    const pkg = item.package;
+    const ver = item.version;
+    if (typeof pkg !== 'string' || !NAME_RE.test(pkg)) return fail('bad package');
+    if (parseVersion(ver) === null) return fail('bad version');
+    if (pkg in newPackages) return fail('duplicate package');
+    newPackages[pkg] = ver;
   }
   return { parsed: { day: body.day, packages: newPackages } };
 }

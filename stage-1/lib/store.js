@@ -45,8 +45,8 @@ function flushWalBuffer() {
 
 function scheduleWalFlush() {
   if (walFlushTimer !== null) return;
-  // Flush every 2ms to batch multiple requests
-  walFlushTimer = setTimeout(flushWalBuffer, 2);
+  // Flush every 1ms to batch multiple requests
+  walFlushTimer = setTimeout(flushWalBuffer, 1);
 }
 
 function loadSnapshot() {
