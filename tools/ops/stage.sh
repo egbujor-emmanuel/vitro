@@ -4,6 +4,8 @@
 #   2. create the stage's own room (coordinator, the human, the watchdog) and name it;
 #   3. point the watchdog and the operator scripts at that room;
 #   4. write the dispatch, filled in from DISPATCH.md, and with --post send it as the human.
+# Never put <...> in the dispatch: Band drops it as markup, and the rest of that line with it
+# (judged stage 1 lost its --out and --mode isolated notes this way).
 # Usage (on the factory machine): bash tools/ops/stage.sh <stage number> [--post]
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -57,7 +59,7 @@ Specification for this stage: $KIT/challenges/exposure/spec/stage-$N.md
 Previous stage: $previous
 Stage folder: $folder
   The folder is a complete, buildable service with its own Dockerfile, RUN.md and source.
-Checks that come with the task: cd $KIT && .venv/bin/python -m harness run --track exposure --repo $REPO --stage $N --out $CHECKS/s$N-<new name per run>   (each run needs a new --out folder; the stage's final run adds --mode isolated, which is how it is graded) (evidence, never requirements)
+Checks that come with the task: cd $KIT && .venv/bin/python -m harness run --track exposure --repo $REPO --stage $N --out $CHECKS/s$N-RUNNAME   (RUNNAME is new for every run, because the harness refuses an existing --out folder; the stage's final run adds --mode isolated, which is how it is graded) (evidence, never requirements)
 Seal command (gate runs it on every ACCEPTED, P8): none
 
 Open no specification other than the one named here.
