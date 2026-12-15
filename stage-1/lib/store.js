@@ -2,10 +2,13 @@
 
 const fs = require('fs');
 const path = require('path');
+const crypto = require('crypto');
 
 const DATA_DIR = process.env.DATA_DIR || '/data';
 const SNAP_FILE = path.join(DATA_DIR, 'state.json');
 const WAL_FILE = path.join(DATA_DIR, 'wal.log');
+const HMAC_SECRET_FILE = path.join(DATA_DIR, '.hmac_secret');
+let hmacSecret = null;
 
 let dirReady = false;
 let walFd = null;
@@ -22,19 +25,48 @@ function ensureDir() {
   dirReady = true;
 }
 
-function ensureWalFd() {
-  if (walFd !== null) return;
-  ensureDir();
-  walFd = fs.openSync(WAL_FILE, 'a');
-}
-
 function fsyncDir() {
   try {
     const dfd = fs.openSync(DATA_DIR, 'r');
     try { fs.fsyncSync(dfd); } finally { fs.closeSync(dfd); }
+  } catch (e) {}
+}
+
+function getHmacSecret() {
+  if (hmacSecret !== null) return hmacSecret;
+  ensureDir();
+  try {
+    hmacSecret = fs.readFileSync(HMAC_SECRET_FILE);
   } catch (e) {
-    // directory fsync unsupported: best effort
+    hmacSecret = crypto.randomBytes(32);
+    const fd = fs.openSync(HMAC_SECRET_FILE, 'wx', 0o600);
+    try {
+      fs.writeSync(fd, hmacSecret);
+      fs.fsyncSync(fd);
+    } finally {
+      fs.closeSync(fd);
+    }
+    fsyncDir();
   }
+  if (hmacSecret.length === 0) throw new Error('invalid HMAC secret');
+  return hmacSecret;
+}
+
+function hmacHex(payload) {
+  return crypto.createHmac('sha256', getHmacSecret()).update(payload).digest('hex');
+}
+
+function verifyHmacHex(payload, expected) {
+  if (typeof expected !== 'string' || !/^[0-9a-f]{64}$/.test(expected)) return false;
+  const actual = Buffer.from(hmacHex(payload), 'hex');
+  const wanted = Buffer.from(expected, 'hex');
+  return actual.length === wanted.length && crypto.timingSafeEqual(actual, wanted);
+}
+
+function ensureWalFd() {
+  if (walFd !== null) return;
+  ensureDir();
+  walFd = fs.openSync(WAL_FILE, 'a');
 }
 
 function flushWalBuffer() {
@@ -172,4 +204,4 @@ function truncateWal() {
   walFd = fs.openSync(WAL_FILE, 'a');
 }
 
-module.exports = { loadSnapshot, readWal, appendWalSync, writeSnapshot, truncateWal };
+module.exports = { loadSnapshot, readWal, appendWalSync, writeSnapshot, truncateWal, hmacHex, verifyHmacHex };
