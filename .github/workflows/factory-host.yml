@@ -86,9 +86,12 @@ jobs:
           cd / && tar czf /workspaces/factory-state.tgz --ignore-failed-read --exclude=.venv $STATE_PATHS 2>/dev/null
           ls -l /workspaces/factory-state.tgz
           EOF
-          # gh codespace cp reaches /workspaces on the codespace, not its /tmp
-          gh codespace cp -c "$CODESPACE" remote:/workspaces/factory-state.tgz /tmp/factory-state.tgz
-          ls -l /tmp/factory-state.tgz
+          # stream over ssh: the runner's scp speaks SFTP, which the codespace does not serve
+          want=$(gh codespace ssh -c "$CODESPACE" -- "stat -c %s /workspaces/factory-state.tgz")
+          gh codespace ssh -c "$CODESPACE" -- "cat /workspaces/factory-state.tgz" > /tmp/factory-state.tgz
+          got=$(stat -c %s /tmp/factory-state.tgz)
+          echo "state bytes: codespace $want, runner $got"
+          [ "$want" = "$got" ] && gzip -t /tmp/factory-state.tgz
           gh codespace stop -c "$CODESPACE"
 
       - name: Restore state from the previous shift
