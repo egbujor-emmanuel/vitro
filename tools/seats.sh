@@ -31,6 +31,13 @@ fi
 
 header() { sed -nE "s/^$2: *(.+)$/\1/p" "$1" | head -1; }
 
+# A daemon that has just started can answer "The request took too long"; try again.
+retry() {
+  local i
+  for i in 1 2 3 4 5; do "$@" && return 0; echo "retry $i: $1 ${2:-}" >&2; sleep 10; done
+  return 1
+}
+
 transport_for() {
   case "$1" in
     "Claude Code") echo claude-code-cli ;;
@@ -60,17 +67,18 @@ for seat in "${seats[@]}"; do
   fi
 
   if ! band list | grep -q "^$owner/$seat "; then
-    band agent create --session "$seat" --name "$seat" --handle "$seat" \
+    retry band agent create --session "$seat" --name "$seat" --handle "$seat" \
       --description "factory seat: $seat" --cwd "$repo" "${runtime[@]}" | tail -1
   fi
   # Create and update both end here, so a changed mandate header or a new result
   # repository reaches an existing seat too. Commits carry the seat's own identity.
-  band runtime template set --as "$owner/$seat" "${runtime[@]}" --spawn-cwd "$repo" \
+  retry band runtime template set --as "$owner/$seat" "${runtime[@]}" --spawn-cwd "$repo" \
     --git-author-name "$seat" --git-author-email "$seat@seats.invalid" \
     --apply-and-restart | tail -1
   # A stored copy, not a link: a linked file that later disappears leaves the seat
   # running with no instructions at all.
-  band agent instructions set --as "$owner/$seat" --instructions-stdin < "$text" | tail -1
+  # Each attempt reopens the file: a failed attempt has already read stdin.
+  retry sh -c 'band agent instructions set --as "$1" --instructions-stdin < "$2"' _ "$owner/$seat" "$text" | tail -1
   echo "$seat: $harness / $model${effort:+ / $effort}"
 done
 
