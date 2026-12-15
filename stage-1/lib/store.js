@@ -38,15 +38,18 @@ function flushWalBuffer() {
   ensureWalFd();
   const data = walBuffer.join('');
   walBuffer = [];
-  walFlushTimer = null;
+  if (walFlushTimer !== null) {
+    clearTimeout(walFlushTimer);
+    walFlushTimer = null;
+  }
   fs.writeSync(walFd, data);
   fs.fsyncSync(walFd);
 }
 
 function scheduleWalFlush() {
   if (walFlushTimer !== null) return;
-  // Flush every 1ms to batch multiple requests
-  walFlushTimer = setTimeout(flushWalBuffer, 1);
+  // Flush every 5ms or when buffer reaches 10 entries (checked in appendWal)
+  walFlushTimer = setTimeout(flushWalBuffer, 5);
 }
 
 function loadSnapshot() {
@@ -77,11 +80,15 @@ function readWal() {
   return entries;
 }
 
-// Batched WAL append with group commit: collects entries for ~2ms
+// Batched WAL append with group commit: collects entries for ~5ms or 10 entries
 // and fsyncs once. Provides crash safety with high throughput.
 function appendWal(entry) {
   walBuffer.push(JSON.stringify(entry) + '\n');
-  scheduleWalFlush();
+  if (walBuffer.length >= 10) {
+    flushWalBuffer();
+  } else {
+    scheduleWalFlush();
+  }
 }
 
 // Crash-safe snapshot: write tmp, fsync, rename, fsync directory.
