@@ -56,6 +56,9 @@ jobs:
 
       - name: Paths the factory expects
         run: |
+          # the runner ships with 9.7 GB free; drop toolchains the factory never uses
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
+          df -h / | tail -1
           sudo mkdir -p /workspaces /home/vscode
           sudo chown -R "$USER:$USER" /workspaces /home/vscode
           ln -sfn "$GITHUB_WORKSPACE" /workspaces/vitro
