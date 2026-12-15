@@ -4,15 +4,20 @@ ROOT=$(git rev-parse --show-toplevel)
 STAGE="$ROOT/stage-1"
 SCRATCH="$ROOT/.scratch/verifier"
 NAME="exposure-s1-verifier-$$"
+NETWORK="$NAME-net"
 mkdir -p "$SCRATCH/data"
-cleanup() { docker rm -f "$NAME" >/dev/null 2>&1 || true; }
+cleanup() {
+  docker rm -f "$NAME" >/dev/null 2>&1 || true
+  docker network rm "$NETWORK" >/dev/null 2>&1 || true
+}
 trap cleanup EXIT
 cd "$STAGE"
 docker build -t exposure-s1-verify .
-docker run -d --name "$NAME" --network none --cpus 2 --memory 3g \
-  -e PORT=8080 -p 127.0.0.1::8080 \
+docker network create --internal "$NETWORK" >/dev/null
+PORT=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1]); s.close()')
+docker run -d --name "$NAME" --network "$NETWORK" --cpus 2 --memory 3g \
+  -e PORT=8080 -p "127.0.0.1:$PORT:8080" \
   -v "$SCRATCH/data:/data" exposure-s1-verify >/dev/null
-PORT=$(docker port "$NAME" 8080/tcp | python3 -c 'import sys; print(sys.stdin.read().strip().rsplit(":", 1)[1])')
 export EXPOSURE_BASE_URL="http://127.0.0.1:$PORT"
 export EXPOSURE_CONTAINER="$NAME"
 export PYTHONDONTWRITEBYTECODE=1
