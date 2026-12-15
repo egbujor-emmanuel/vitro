@@ -388,7 +388,7 @@ function importRange(r) {
 function validateServiceDocument(st) {
   if (!isMap(st)) return null;
   if (!exactKeys(st, ['fmt', 'applied_seq', 'highest_day', 'feed_token', 'scanner_token', 'ops_token',
-    'teams', 'deployments', 'releases', 'advisories', 'plans', 'exposures', 'used_tokens', 'idempotency'])) {
+    'teams', 'deployments', 'releases', 'advisories', 'plans', 'exposures', 'used_tokens', 'idempotency', 'pkgIndex'])) {
     return null;
   }
   if (st.fmt !== FMT) return null;
@@ -398,7 +398,7 @@ function validateServiceDocument(st) {
     if (!isNonEmptyStr(st[k])) return null;
   }
   if (!isMap(st.teams) || !isMap(st.deployments) || !isMap(st.releases) || !isMap(st.advisories) ||
-      !isMap(st.plans) || !isMap(st.used_tokens) || !isMap(st.idempotency)) {
+      !isMap(st.plans) || !isMap(st.used_tokens) || !isMap(st.idempotency) || !isMap(st.pkgIndex)) {
     return null;
   }
   if (!Array.isArray(st.exposures)) return null;
@@ -477,6 +477,17 @@ function validateServiceDocument(st) {
       if (!isNonEmptyStr(key) || !isMap(rec) || !exactKeys(rec, ['path', 'bodyKey', 'status', 'body'])) return null;
       if (typeof rec.path !== 'string' || typeof rec.bodyKey !== 'string') return null;
       if (!isInt(rec.status)) return null;
+    }
+  }
+  // Validate pkgIndex: object mapping package names to arrays of advisory IDs
+  for (const pkg of Object.keys(st.pkgIndex)) {
+    if (!NAME_RE.test(pkg)) return null;
+    const advIds = st.pkgIndex[pkg];
+    if (!Array.isArray(advIds)) return null;
+    for (const advId of advIds) {
+      if (typeof advId !== 'string' || !ID_RE.test(advId)) return null;
+      if (!(advId in st.advisories)) return null;
+      if (st.advisories[advId].package !== pkg) return null;
     }
   }
   return true;
