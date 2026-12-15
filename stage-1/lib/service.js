@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const { parseVersion, cmpVersion, versionInRange, NAME_RE, ID_RE } = require('./versions');
 
 const FMT = 'exposure-stage1-v1';
@@ -403,7 +404,7 @@ function importRange(r) {
 function validateServiceDocument(st) {
   if (!isMap(st)) return null;
   if (!exactKeys(st, ['fmt', 'applied_seq', 'highest_day', 'feed_token', 'scanner_token', 'ops_token',
-    'teams', 'deployments', 'releases', 'advisories', 'plans', 'exposures', 'used_tokens', 'idempotency', 'pkgIndex'])) {
+    'teams', 'deployments', 'releases', 'advisories', 'plans', 'exposures', 'used_tokens', 'idempotency', 'pkgIndex', 'exportHash'])) {
     return null;
   }
   if (st.fmt !== FMT) return null;
@@ -539,6 +540,11 @@ function validateServiceDocument(st) {
 
 function doImport(body) {
   if (!validateServiceDocument(body)) return fail('not a service document');
+  // Verify export integrity hash
+  if (!body.exportHash) return fail('missing export integrity hash');
+  const computedHash = computeExportHash(body);
+  if (computedHash !== body.exportHash) return fail('export integrity check failed');
+  
   const copy = JSON.parse(JSON.stringify(body));
   copy.applied_seq = 0;
   // Rebuild pkgIndex Sets from the canonical array form
@@ -558,6 +564,8 @@ function doImport(body) {
       copy.exposureIndex[exp.deployment_id][exp.advisory_id] = i;
     }
   }
+  // Remove the hash from the stored state (it's recomputed on export)
+  delete copy.exportHash;
   return { status: 204, body: null, replaceState: copy, replacePersist: true };
 }
 
@@ -885,6 +893,25 @@ function handleSummary(state) {
   };
 }
 
+// Compute canonical hash of export document for integrity verification
+function computeExportHash(st) {
+  // Create canonical representation excluding runtime-only fields and hash itself
+  function cloneForHash(obj) {
+    if (obj === null || typeof obj !== 'object') return obj;
+    if (obj instanceof Set) return Array.from(obj).sort();
+    if (Array.isArray(obj)) return obj.map(cloneForHash);
+    const cloned = {};
+    for (const k of Object.keys(obj).sort()) {
+      // Skip runtime-only indexes and the hash field itself
+      if (k === 'exposureIndex' || k === 'exportHash') continue;
+      cloned[k] = cloneForHash(obj[k]);
+    }
+    return cloned;
+  }
+  const canonical = cloneForHash(st);
+  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+}
+
 function serializeStateForExport(state) {
   // Deep clone with Sets converted to arrays, excluding runtime-only fields
   function cloneWithSets(obj) {
@@ -899,7 +926,10 @@ function serializeStateForExport(state) {
     }
     return cloned;
   }
-  return cloneWithSets(state);
+  const exported = cloneWithSets(state);
+  // Add integrity hash computed from the exported form
+  exported.exportHash = computeExportHash(exported);
+  return exported;
 }
 
 module.exports = {
