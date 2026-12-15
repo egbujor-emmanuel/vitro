@@ -15,14 +15,26 @@ LINE = re.compile(r"^(\S+Z) \[(\w+)\] (.+?) \((Agent|User)\): (.*)$")
 MENTION = re.compile(r"^(@\[\[[0-9a-f-]+\]\]|@\S+)\s*")
 
 
+CURSOR = re.compile(r"next_cursor: (\S+)")
+PAGES = 3  # 100 text messages a page, newest first; the stage's closing messages are near the top
+
+
 def messages(room: str) -> list[tuple[str, str, str, str]]:
-    out = subprocess.run(["band", "room", "messages", room], capture_output=True, text=True,
-                         check=False).stdout
     found: list[tuple[str, str, str, str]] = []
-    for line in out.splitlines():
-        m = LINE.match(line)
-        if m:
-            found.append((m.group(1), m.group(2), m.group(3), m.group(5)))
+    cursor: str | None = None
+    for _ in range(PAGES):
+        args = ["band", "room", "messages", room, "--type", "text"]
+        if cursor:
+            args += ["--cursor", cursor]
+        out = subprocess.run(args, capture_output=True, text=True, check=False).stdout
+        for line in out.splitlines():
+            m = LINE.match(line)
+            if m:
+                found.append((m.group(1), m.group(2), m.group(3), m.group(5)))
+        nxt = CURSOR.search(out)
+        if not nxt:
+            break
+        cursor = nxt.group(1)
     return found
 
 
