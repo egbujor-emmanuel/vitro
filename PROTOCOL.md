@@ -152,3 +152,7 @@ Keep context small:
 - refer to files by path and sha256 rather than pasting them;
 - start each work item from the handoff, not from the whole history;
 - read only what the item needs.
+
+Waiting costs requests. When your next step depends on another seat's message, send what
+you owe, then end your turn: the message you wait for wakes you. Never wait inside a turn
+(no `sleep`, no polling, no repeated `true` or status commands).
