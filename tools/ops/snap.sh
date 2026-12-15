@@ -5,6 +5,10 @@
 . "$(dirname "$0")/current.sh"
 echo ALIVE
 mkdir -p "$OPS"
+# One keeper at a time: two snapshots started together after a restart once launched two
+# watchdogs, and every wake was then sent twice.
+exec 9> "$OPS/keeper.lock"
+flock -w 30 9 || { echo "KEEPER busy"; exit 0; }
 [ -L /tmp/jamd.log ] || ln -sf "$OPS/jamd.log" /tmp/jamd.log
 if ! band daemon status 2>/dev/null | grep -q "^daemon running"; then
   # login shell so Codespaces secrets (model keys) reach the seats
