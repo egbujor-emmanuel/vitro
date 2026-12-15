@@ -218,7 +218,7 @@ async function handle(req, res) {
     return;
   }
   if (route.name === 'export') {
-    send(res, 200, state);
+    send(res, 200, svc.serializeStateForExport(state));
     return;
   }
   if (route.name === 'get-advisory') {

@@ -821,6 +821,18 @@ function handleSummary(state) {
   };
 }
 
+function serializeStateForExport(state) {
+  const copy = JSON.parse(JSON.stringify(state));
+  if (copy.pkgIndex) {
+    for (const pkg of Object.keys(copy.pkgIndex)) {
+      if (copy.pkgIndex[pkg] && typeof copy.pkgIndex[pkg] === 'object' && !Array.isArray(copy.pkgIndex[pkg])) {
+        copy.pkgIndex[pkg] = Array.from(copy.pkgIndex[pkg]);
+      }
+    }
+  }
+  return copy;
+}
+
 module.exports = {
   FMT,
   err,
@@ -847,5 +859,6 @@ module.exports = {
   handleExposures,
   handleSummary,
   deploymentView,
-  advisoryView
+  advisoryView,
+  serializeStateForExport
 };
