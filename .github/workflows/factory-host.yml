@@ -1,0 +1,164 @@
+# Runs the factory on a GitHub Actions runner in shifts of about five hours, so the judged run
+# does not depend on the codespace's free hours. Each shift restores the factory's state, starts
+# the BAND daemon, the watchdog and the autopilot exactly as the codespace did, holds while the
+# stage runs, then stops every seat, saves the state to this repository's Actions cache and
+# dispatches the next shift. The seats see a machine restart and resume from the room's state.
+#
+#   source=codespace  first shift only: stop the factory on the codespace, copy its state, stop it
+#   source=cache      every later shift: restore the state the previous shift saved
+#   dry_run=true      install and check the tools only; no state, no seats
+name: factory-host
+
+on:
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "codespace (first shift) or cache"
+        default: cache
+      dry_run:
+        description: "install and check only"
+        default: "false"
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: factory-host
+  cancel-in-progress: false
+
+jobs:
+  shift:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      CODESPACE: vitro-factory-pjxqq6wq566jh7vjj
+      HOLD_SECONDS: "18000"
+      TICK_SECONDS: "300"
+      CLAUDE_CODE_VERSION: 2.1.247
+      OPENCODE_VERSION: 1.19.5
+      BAND_DEB_BASE: https://downloads.band.ai/desktop/latest/linux
+      KIT_REPO: https://github.com/band-ai/starfield-buildathon-2026
+      STATE_PATHS: >-
+        home/vscode/.jam home/vscode/.local/share/opencode home/vscode/.config/opencode
+        home/vscode/.claude home/vscode/.claude.json workspaces/band-work workspaces/.factory-logs
+        workspaces/starfield-buildathon-2026
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "26"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Paths the factory expects
+        run: |
+          sudo mkdir -p /workspaces /home/vscode
+          sudo chown -R "$USER:$USER" /workspaces /home/vscode
+          ln -sfn "$GITHUB_WORKSPACE" /workspaces/vitro
+          # login shells (bash -lc in snap.sh) keep this job's PATH
+          echo "export PATH=\"$PATH\"" | sudo tee /etc/profile.d/zz-factory-path.sh > /dev/null
+
+      - name: Install Claude Code, OpenCode and BAND
+        run: |
+          npm install -g "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION" "opencode-ai@$OPENCODE_VERSION"
+          cd /tmp
+          curl -fsSLO "$BAND_DEB_BASE/band-amd64.deb"
+          curl -fsSLO "$BAND_DEB_BASE/jam-amd64.deb"
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ./band-amd64.deb ./jam-amd64.deb
+
+      - name: Restore state from the codespace (first shift)
+        if: inputs.dry_run != 'true' && inputs.source == 'codespace'
+        env:
+          GH_TOKEN: ${{ secrets.CODESPACE_TOKEN }}
+        run: |
+          gh codespace ssh -c "$CODESPACE" -- "bash -s" <<EOF
+          pkill -f tools/ops/autopilot.sh; pkill -f tools/watchdog.py
+          band daemon stop 2>/dev/null || pkill -f 'band daemon run'
+          sleep 5; pkill -f 'opencode acp'; pkill -f 'claude --print'; pkill -f acp_noop.py; sleep 2
+          cd / && tar czf /tmp/factory-state.tgz --ignore-failed-read --exclude=.venv $STATE_PATHS 2>/dev/null
+          ls -l /tmp/factory-state.tgz
+          EOF
+          gh codespace cp -c "$CODESPACE" remote:/tmp/factory-state.tgz /tmp/factory-state.tgz
+          gh codespace stop -c "$CODESPACE"
+
+      - name: Restore state from the previous shift
+        if: inputs.dry_run != 'true' && inputs.source != 'codespace'
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/factory-state.tgz
+          key: factory-state-none
+          restore-keys: factory-state-
+          fail-on-cache-miss: true
+
+      - name: Unpack state
+        if: inputs.dry_run != 'true'
+        run: |
+          tar xzf /tmp/factory-state.tgz -C /
+          rm -f /tmp/factory-state.tgz /home/vscode/.jam/jam.sock /home/vscode/.jam/jamd.lock
+          touch /tmp/state-unpacked
+          du -sh /workspaces/band-work /home/vscode/.jam
+
+      - name: Challenge kit harness
+        run: |
+          [ -d /workspaces/starfield-buildathon-2026 ] || git clone --depth 1 "$KIT_REPO" /workspaces/starfield-buildathon-2026
+          cd /workspaces/starfield-buildathon-2026
+          python3.12 -m venv .venv
+          .venv/bin/python -m pip install -q -r harness/requirements.txt
+          sudo .venv/bin/python -m playwright install-deps chromium > /dev/null
+          .venv/bin/python -m playwright install chromium > /dev/null
+
+      - name: Versions
+        env:
+          HOME: /home/vscode
+        run: |
+          claude --version; opencode --version; band --version; docker --version; python3.12 --version
+          nproc; free -g | head -2; df -h / | tail -1
+
+      - name: Hold the shift
+        id: hold
+        if: inputs.dry_run != 'true'
+        env:
+          HOME: /home/vscode
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          cd /workspaces/vitro
+          start=$(date +%s); finished=no
+          while :; do
+            out=$(timeout 120 bash tools/ops/tick.sh 2>&1 || true)
+            echo "$(date -u +%T) $(echo "$out" | head -3 | tr '\n' ' ' | cut -c1-200)"
+            case "$out" in DONE*|FAILED*) finished=yes; break;; esac
+            [ $(( $(date +%s) - start )) -ge "$HOLD_SECONDS" ] && break
+            sleep "$TICK_SECONDS"
+          done
+          echo "finished=$finished" >> "$GITHUB_OUTPUT"
+
+      - name: Stop every seat
+        if: always()
+        env:
+          HOME: /home/vscode
+        run: |
+          [ -f /tmp/state-unpacked ] || exit 0
+          pkill -f tools/ops/autopilot.sh; pkill -f tools/watchdog.py
+          band daemon stop 2>/dev/null || pkill -f 'band daemon run'
+          sleep 5; pkill -f 'opencode acp'; pkill -f 'claude --print'; pkill -f acp_noop.py; sleep 2
+          cd / && tar czf /tmp/factory-state.tgz --ignore-failed-read --exclude=.venv $STATE_PATHS 2>/dev/null
+          ls -l /tmp/factory-state.tgz
+
+      - name: Save state for the next shift
+        if: always() && inputs.dry_run != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/factory-state.tgz
+          key: factory-state-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Start the next shift
+        if: inputs.dry_run != 'true' && steps.hold.outputs.finished == 'no'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run factory-host.yml --ref "$GITHUB_REF_NAME" -f source=cache
