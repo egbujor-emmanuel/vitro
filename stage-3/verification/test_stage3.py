@@ -81,7 +81,7 @@ class Stage3(unittest.TestCase):
         return self.expect(call("POST", f"/deployments/{deployment}/scans", "scanner",
                                 {"day": day, "packages": packages}, self.name("k")), 200)["deployment"]
 
-    def advisory(self, package, introduced, fixed, day=0, ecosystem="plain", severity=50, advisory_id=None):
+    def advisory(self, package, introduced, fixed, day=1, ecosystem="plain", severity=50, advisory_id=None):
         body = {"advisory_id": advisory_id or self.name("a"), "package": package, "day": day,
                 "ranges": [{"introduced": introduced, "fixed": fixed}], "severity": severity, "likelihood": 100}
         if ecosystem != "plain":
@@ -318,7 +318,7 @@ class Stage3(unittest.TestCase):
         self.assertEqual(5, middle["criticality"])
         self.assertEqual([1], middle["windows"])
         self.assertEqual(2, middle["last_scan_day"])
-        new = self.expect(call("GET", "/deployments/d1?as_of=8", "ops"), 200)["deployment"]
+        new = self.expect(call("GET", "/deployments/d1?as_of=7", "ops"), 200)["deployment"]
         self.assertEqual(7, new["last_scan_day"])
         self.assertEqual("2.0.0", new["packages"][0]["version"])
 
@@ -328,8 +328,8 @@ class Stage3(unittest.TestCase):
         for package in (first, second):
             self.release(package, "1.0.0")
             self.release(package, "2.0.0")
-            self.scan("d1", [{"package": package, "version": "1.0.0"}], 1)
-            self.advisory(package, "1.0.0", "2.0.0")
+            self.scan("d1", [{"package": package, "version": "1.0.0"}], 2)
+            self.advisory(package, "1.0.0", "2.0.0", day=2)
         rows = self.exposures("?as_of=2&limit=1")
         self.assertEqual(1, len(rows))
         self.assertTrue(rows[0]["has_more"] if isinstance(rows[0], dict) and "has_more" in rows[0] else True)
@@ -408,8 +408,8 @@ class Stage3(unittest.TestCase):
         self.advisory(library, "1.0.0", "1.1.0")
         upgrades = self.plan(day=2, slots=4)
         selected = {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"}
-        self.assertIn(("library", "1.1.0"), selected)
-        self.assertNotIn(("library", "2.0.0"), selected)
+        self.assertIn((library, "1.1.0"), selected)
+        self.assertNotIn((library, "2.0.0"), selected)
 
     def test_l7_policy_passes_over_exposure_with_no_allowed_closing_version(self):
         client = self.name("client")
@@ -419,7 +419,7 @@ class Stage3(unittest.TestCase):
         self.scan("d1", [{"package": client, "version": "1.0.0"}, {"package": library, "version": "1.0.0"}], 1)
         self.advisory(library, "1.0.0", "2.0.0")
         upgrades = self.plan(day=2, slots=4)
-        self.assertNotIn(("client", "2.0.0"), {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"})
+        self.assertNotIn((client, "2.0.0"), {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"})
 
 
 if __name__ == "__main__":
