@@ -237,7 +237,7 @@ class Stage3(unittest.TestCase):
         self.assertEqual(0, len(upgrades), upgrades)
         upgrades = self.plan(day=3, slots=3)
         selected = {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"}
-        self.assertEqual({("api", "2.0.0"), ("worker", "2.0.0"), ("lib", "1.1.0")}, selected)
+        self.assertEqual({(api, "2.0.0"), (worker, "2.0.0"), (lib, "1.1.0")}, selected)
 
     def test_l4_incompatible_worker_version_is_not_chosen_with_three_slots(self):
         api = self.name("api")
@@ -255,8 +255,8 @@ class Stage3(unittest.TestCase):
         self.advisory(lib, "1.0.0", "1.1.0")
         upgrades = self.plan(day=2, slots=3)
         selected = {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"}
-        self.assertNotIn(("lib", "2.0.0"), selected)
-        self.assertIn(("lib", "1.1.0"), selected)
+        self.assertNotIn((lib, "2.0.0"), selected)
+        self.assertIn((lib, "1.1.0"), selected)
 
     def test_l5_as_of_validation_order_and_bounds(self):
         self.assertEqual(422, call("GET", "/exposures?limit=0&as_of=bad", "ops")[0])
@@ -275,7 +275,7 @@ class Stage3(unittest.TestCase):
         advisory_id = self.name("a")
         self.advisory(package, "1.0.0", "2.0.0", day=3, severity=90, advisory_id=advisory_id)
         self.expect(call("POST", f"/advisories/{advisory_id}/exploited", "feed", {"day": 6}, self.name("k")), 200)
-        self.scan("d1", [{"package": package, "version": "2.0.0"}], 8)
+        self.scan("d1", [{"package": package, "version": "2.0.0"}], 12)
         self.expect(call("POST", "/deployments/d1/changes", "ops",
                          {"day": 12, "criticality": 2, "windows": list(range(7))}, self.name("k")), 200)
         self.assertEqual([], [row for row in self.exposures("?as_of=2") if row["advisory_id"] == advisory_id])
@@ -287,15 +287,15 @@ class Stage3(unittest.TestCase):
         self.assertTrue(row["exploited"])
         row = next(row for row in self.exposures("?as_of=11") if row["advisory_id"] == advisory_id)
         self.assertTrue(row["overdue"])
-        self.assertEqual([], [row for row in self.exposures("?as_of=8") if row["advisory_id"] == advisory_id])
+        self.assertEqual([], [row for row in self.exposures("?as_of=12") if row["advisory_id"] == advisory_id])
 
     def test_l5_historical_summary_counts_and_risk(self):
         package = self.name()
         self.release(package, "1.0.0")
         self.scan("d1", [{"package": package, "version": "1.0.0"}], 1)
         self.advisory(package, "1.0.0", "2.0.0", day=2, severity=50)
-        summary = self.expect(call("GET", "/summary?as_of=3", "ops"), 200)
-        self.assertEqual(3, summary["day"])
+        summary = self.expect(call("GET", "/summary?as_of=2", "ops"), 200)
+        self.assertEqual(2, summary["day"])
         self.assertEqual(1, summary["open_exposures"])
         self.assertEqual(0, summary["overdue"])
         self.assertEqual(0, summary["exploited_open"])
@@ -326,8 +326,8 @@ class Stage3(unittest.TestCase):
         first = self.name("a")
         second = self.name("b")
         for package in (first, second):
-            self.release(package, "1.0.0")
-            self.release(package, "2.0.0")
+            self.release(package, "1.0.0", day=2)
+            self.release(package, "2.0.0", day=2)
             self.scan("d1", [{"package": package, "version": "1.0.0"}], 2)
             self.advisory(package, "1.0.0", "2.0.0", day=2)
         rows = self.exposures("?as_of=2&limit=1")
