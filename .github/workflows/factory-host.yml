@@ -160,6 +160,18 @@ jobs:
               || git -C /tmp/status commit -qm status
             git -C /tmp/status push -qf "https://x-access-token:$STATUS_TOKEN@github.com/$GITHUB_REPOSITORY" factory-status || true
           }
+          # Seat models come from the mandates at every shift start, not only when a stage opens,
+          # so a model change reaches the live stage at the next shift. Each room thread also gets
+          # the mandate's model, because a thread's saved model overrides the seat template.
+          timeout 60 bash tools/ops/snap.sh > /dev/null 2>&1
+          for i in $(seq 1 24); do band daemon status 2>/dev/null | grep -q "^daemon running" && break; sleep 5; done
+          timeout 600 bash tools/seats.sh /workspaces > /tmp/seats.out 2>&1; grep -E "^[a-z0-9-]+: " /tmp/seats.out
+          ( . tools/ops/current.sh
+            for f in mandates/*.md; do
+              seat=$(basename "$f" .md); h=$(sed -nE 's/^Harness: *(.+)$/\1/p' "$f" | head -1); m=$(sed -nE 's/^Model: *(.+)$/\1/p' "$f" | head -1)
+              [ "$h" = OpenCode ] && [ -n "$ROOM" ] && band runtime settings --as "$OWNER/$seat" --host-session "default-$ROOM" --model "$m" > /dev/null 2>&1 \
+                && echo "room thread model $seat = $m"
+            done )
           start=$(date +%s); finished=no
           while :; do
             out=$(timeout 120 bash tools/ops/tick.sh 2>&1 || true)
