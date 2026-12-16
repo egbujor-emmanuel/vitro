@@ -151,6 +151,8 @@ jobs:
               band room messages "$ROOM" --type text 2>/dev/null \
                 | awk '/^20[0-9-]+T[0-9:.]+Z \[/{p=0} /^20[0-9-]+T[0-9:.]+Z \[text\] gate \(Agent\)/{if(!d){p=1;d=1}} p' | head -60 | cut -c1-400
               echo "--- provider errors, last 100"; band room messages "$ROOM" --type error 2>/dev/null | grep -c "^20"
+              echo "--- wakes (RESUMEs sent, newest last)"; tail -6 "$WAKES" 2>/dev/null | cut -c1-250
+              echo "--- control channel output"; tail -40 /tmp/control.out 2>/dev/null
               echo "--- seat processes"; ps -eo etime,args | grep -E "opencode acp|claude --print|acp_noop" | grep -v grep | cut -c1-120
               echo "--- autopilot.log"; tail -15 "$OPS/autopilot.log" | cut -c1-300
               echo "--- daemon log (no secrets: lines with key/token/credential dropped)"
@@ -176,6 +178,11 @@ jobs:
           while :; do
             out=$(timeout 120 bash tools/ops/tick.sh 2>&1 || true)
             echo "$(date -u +%T) $(echo "$out" | head -3 | tr '\n' ' ' | cut -c1-200)"
+            # operator control channel: commands on the factory-control branch, each id runs once
+            if git -C /tmp/status fetch -q "https://x-access-token:$STATUS_TOKEN@github.com/$GITHUB_REPOSITORY" factory-control 2>/dev/null \
+               && git -C /tmp/status show FETCH_HEAD:CONTROL.txt > /tmp/control.txt 2>/dev/null; then
+              timeout 900 bash tools/ops/control.sh /tmp/control.txt /workspaces/band-work/ops/control.done >> /tmp/control.out 2>&1
+            fi
             status "$out"
             case "$out" in DONE*|FAILED*) finished=yes; break;; esac
             [ $(( $(date +%s) - start )) -ge "$HOLD_SECONDS" ] && break
