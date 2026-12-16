@@ -227,9 +227,9 @@ class Stage4(Stage3):
 
     def test_l9_accepted_interval_overlap_weight_and_overdue(self):
         _, advisory_id = self.fixture(day=1, severity=90)
+        self.expect(self.acceptance(advisory_id, day=1, until=2), 201)
         self.expect(self.acceptance(advisory_id, day=2, until=4), 201)
         self.expect(self.acceptance(advisory_id, day=3, until=8), 201)
-        self.expect(self.acceptance(advisory_id, day=1, until=2), 201)
         before = self.row(advisory_id, "?as_of=1")
         self.assertEqual(2, before["accepted_until"])
         for day, accepted_until in ((2, 4), (3, 8), (4, 8), (5, 8), (8, 8)):
