@@ -113,3 +113,5 @@
 112 acts verifier
 113 resume verifier
 114 acts verifier
+115 rhelp compact
+116 rhelp new-conversation
