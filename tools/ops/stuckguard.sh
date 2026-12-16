@@ -45,7 +45,7 @@ done
 # Progress guard: no stage-moving post (suite, candidate, ruling, verdict, report) for
 # PROGRESS_SECONDS while the stage is open, so wake the coordinator, whose mandate is to rule on
 # disputes (PROTOCOL P1). At most once per PROGRESS_SECONDS; fixed RESUME text only.
-PROGRESS_SECONDS=${PROGRESS_SECONDS:-1200}
+PROGRESS_SECONDS=${PROGRESS_SECONDS:-600}
 moves=$(timeout 60 band room messages "$ROOM" --type text 2>/dev/null | grep "^20" \
   | grep -E "\(Agent\): (@\[\[[^]]*\]\] )*(SUITE SEALED|SUITE AMENDED|CANDIDATE|RULING|RESULTS|ACCEPTED|REJECTED|FINAL REPORT|GATE INCOMPLETE)" | sort | tail -1)
 if [ -n "$moves" ]; then
