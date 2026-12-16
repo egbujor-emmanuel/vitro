@@ -4,6 +4,8 @@
 # the seat has already spoken in.
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/current.sh"
+# An unanswered question holds a seat's turn open forever by default: close it after 120 s.
+for s in $SEATS; do band runtime question-timeout --as "$OWNER/$s" 120 > /dev/null 2>&1; done
 [ -n "$ROOM" ] || exit 0
 for f in "$here"/../../mandates/*.md; do
   seat=$(basename "$f" .md)
