@@ -6,3 +6,5 @@
 5 diag
 6 update
 7 restart-watchdog
+8 update
+9 diag
