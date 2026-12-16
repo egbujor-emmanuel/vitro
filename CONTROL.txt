@@ -1,0 +1,2 @@
+# <id> <command> [seat]; commands: resume, interrupt, seats, diag. Each id runs once.
+1 diag
