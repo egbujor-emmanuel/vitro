@@ -50,6 +50,11 @@ while read -r id cmd seat _; do
       for s in $SEATS; do
         echo "$s: $(timeout 30 band runtime question-timeout --as "$OWNER/$s" 120 2>&1 | tr '\n' ' ' | cut -c1-160)"
       done ;;
+    repo)
+      # the judged repository's state: recent commits and uncommitted files (names only)
+      git -C "$REPO" log --format='%h %ad %an: %s' --date=format:%H:%M -6 2>&1 | cut -c1-150
+      echo "-- uncommitted"; git -C "$REPO" status --short 2>&1 | head -15
+      echo "-- stage-3 files changed since the copy"; find "$REPO/stage-3" -newer "$REPO/stage-3/verification" -type f -not -path "*/node_modules/*" -not -path "*/.git/*" 2>/dev/null | sed "s|$REPO/||" | head -15 ;;
     diag)
       # optional third field: another room id (e.g. the previous stage's room) instead of the live one
       r=$ROOM; case "${seat:-}" in [0-9a-f]*-*-*-*-*) r=$seat ;; esac
