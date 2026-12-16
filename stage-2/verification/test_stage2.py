@@ -469,6 +469,39 @@ class Import(C):
             process.terminate()
             process.wait(timeout=5)
 
+    def test_l12_genuine_stage1_two_package_advisory_import_preserves_state(self):
+        stage1_base, process = self.start_stage1()
+        try:
+            self.assertEqual(204, call("POST", "/_test/reset", body={
+                "teams": [{"team_id": "t1", "token": TOKENS["team"]}], "deployments": [],
+                "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"],
+                "ops_token": TOKENS["ops"]}, base=stage1_base)[0])
+            for package in ("q", "r"):
+                for version in ("1.0.0", "2.0.0"):
+                    self.assertEqual(201, call("POST", "/releases", "feed", {
+                        "package": package, "version": version, "day": 0},
+                        self.name("k"), base=stage1_base)[0])
+            for advisory_id, package in (("B2", "q"), ("C3", "r")):
+                self.assertEqual(201, call("POST", "/advisories", "feed", {
+                    "advisory_id": advisory_id, "package": package,
+                    "ranges": [{"introduced": "1.0.0", "fixed": "2.0.0"}],
+                    "severity": 50, "likelihood": 100, "day": 0},
+                    self.name("k"), base=stage1_base)[0])
+            document = self.status(call("GET", "/_test/export", base=stage1_base), 200)
+            self.assertEqual(["B2"], document["pkgIndex"]["q"])
+            self.assertEqual(["C3"], document["pkgIndex"]["r"])
+            stage1_exposures = self.status(call("GET", "/exposures", "ops", base=stage1_base), 200)
+            stage1_summary = self.status(call("GET", "/summary", "ops", base=stage1_base), 200)
+            imported = call("POST", "/_test/import", body=document)
+            self.assertEqual(204, imported[0], imported[2])
+            self.assertEqual(stage1_exposures, self.status(call("GET", "/exposures", "ops"), 200))
+            self.assertEqual(stage1_summary, self.status(call("GET", "/summary", "ops"), 200))
+            for advisory_id in ("B2", "C3"):
+                self.status(call("GET", f"/advisories/{advisory_id}", "ops"), 200)
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
     def test_l12_malformed_stage1_document_rejected_without_state_change(self):
         documents = [
             {"fmt": "exposure-stage1-v1", "highest_day": 0, "feed_token": "af",
