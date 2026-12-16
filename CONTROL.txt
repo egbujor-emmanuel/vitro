@@ -57,3 +57,5 @@
 56 repo
 57 resume verifier
 58 update
+59 repo
+60 logs verifier
