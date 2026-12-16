@@ -153,11 +153,11 @@ jobs:
               echo "--- provider errors, last 100"; band room messages "$ROOM" --type error 2>/dev/null | grep -c "^20"
               echo "--- each seat's latest activity in this room (UTC)"
               for st in $SEATS; do
-                l=$(timeout 20 band logs --as "$OWNER/$st" 2>/dev/null | grep "${ROOM:-none}" | tail -1)
+                l=$(timeout 20 band logs --as "$OWNER/$st" 2>/dev/null | grep "${ROOM:-none}" | grep -v "remote activity changed" | tail -1)
                 [ -n "$l" ] && echo "$st ${l:11:8} $(echo "$l" | cut -d' ' -f2-4)"
               done
               echo "--- wakes (RESUMEs sent, newest last)"; tail -6 "$WAKES" 2>/dev/null | cut -c1-250
-              echo "--- control channel output"; tail -40 /tmp/control.out 2>/dev/null
+              echo "--- control channel output"; tail -60 /tmp/control.out 2>/dev/null
               echo "--- seat processes"; ps -eo etime,args | grep -E "opencode acp|claude --print|acp_noop" | grep -v grep | cut -c1-120
               echo "--- autopilot.log"; tail -15 "$OPS/autopilot.log" | cut -c1-300
               echo "--- daemon log (no secrets: lines with key/token/credential dropped)"
