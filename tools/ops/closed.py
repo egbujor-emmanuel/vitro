@@ -47,17 +47,37 @@ def opening(text: str) -> str:
         text = stripped.strip()
 
 
-def closed(found: list[tuple[str, str, str, str]]) -> bool:
+LAST_STAGE = 4
+CURRENT_ENV = "/workspaces/band-work/ops/current.env"
+
+
+def last_stage_live() -> bool:
+    """True when the live stage is the last one, read from the file stage.sh writes, so an
+    autopilot started before --final existed still waits for the FINAL REPORT."""
+    try:
+        with open(CURRENT_ENV, encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("STAGE="):
+                    return int(line.split("=", 1)[1].strip().strip('"')) >= LAST_STAGE
+    except (OSError, ValueError):
+        return False
+    return False
+
+
+def closed(found: list[tuple[str, str, str, str]], final: bool = False) -> bool:
+    """final: the last stage, which closes only on the FINAL REPORT (PROTOCOL P2: the report
+    covers every stage, so the factory must not stop before the coordinator posts it)."""
+    closers = ("FINAL REPORT",) if final else ("STAGE CLOSED", "FINAL REPORT")
     accepted_at = [t for t, kind, who, body in found
                    if kind == "text" and who == "gate" and opening(body).startswith("ACCEPTED")]
     final_at = [t for t, kind, who, body in found
                 if kind == "text" and who == "coordinator"
-                and opening(body).startswith(("STAGE CLOSED", "FINAL REPORT"))]
+                and opening(body).startswith(closers)]
     return bool(accepted_at and final_at and max(final_at) > min(accepted_at))
 
 
 if __name__ == "__main__":
-    if closed(messages(sys.argv[1])):
+    if closed(messages(sys.argv[1]), final="--final" in sys.argv[2:] or last_stage_live()):
         print("CLOSED")
         sys.exit(0)
     sys.exit(1)

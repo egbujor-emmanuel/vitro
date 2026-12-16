@@ -218,3 +218,23 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run factory-host.yml --ref "$GITHUB_REF_NAME" -f source=cache
+
+  # If the shift job fails (on 2026-12-16 09:36 its runner was killed before it could save or start
+  # the next shift), start the next shift from the last saved state. GitHub's cron never fired the
+  # separate guardian, so this hangs off the failure itself. A cancelled run starts nothing.
+  sentinel:
+    needs: shift
+    if: "!cancelled() && needs.shift.result == 'failure' && inputs.dry_run != 'true'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Start the next shift unless the factory is finished
+        run: |
+          state=$(gh api "repos/$GH_REPO/contents/STATUS.txt?ref=factory-status" -q .content | base64 -d | sed -n 2p)
+          echo "factory state: $state"
+          case "$state" in DONE*|FAILED*) exit 0 ;; esac
+          gh workflow run factory-host.yml --ref "$GITHUB_REF_NAME" -f source=cache -f dry_run=false
+          echo "next shift dispatched from the last saved state"

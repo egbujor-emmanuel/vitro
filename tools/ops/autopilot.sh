@@ -14,7 +14,8 @@ note "running, stage ${STAGE:-?}"
 while true; do
   timeout 60 bash "$here/snap.sh" > /dev/null 2>&1
   . "$OPS/current.env"
-  if [ -n "${ROOM:-}" ] && timeout 60 python3 "$here/closed.py" "$ROOM" > /dev/null 2>&1; then
+  final=""; [ "${STAGE:-0}" -ge "$LAST" ] && final="--final"
+  if [ -n "${ROOM:-}" ] && timeout 60 python3 "$here/closed.py" "$ROOM" $final > /dev/null 2>&1; then
     if [ "$STAGE" -ge "$LAST" ]; then
       note "DONE stage $STAGE closed"
       exit 0
