@@ -66,7 +66,7 @@ while read -r id cmd seat _; do
     acts)
       # what one seat has been doing in the room: its latest tool calls and thoughts, newest first
       seat_ok "$seat" || continue
-      timeout 60 band room messages "$ROOM" 2>/dev/null | grep "^20" | grep " $seat (Agent)" | grep -viE "key|token|secret|credential|bearer" | head -14 | cut -c1-260 ;;
+      timeout 60 band room messages "$ROOM" 2>/dev/null | grep "^20" | grep " $seat (Agent)" | grep -viE "key|token|secret|credential|bearer" | tail -14 | cut -c1-260 ;;
     fix-playwright)
       # the kit harness's browser was installed under the runner user's cache; seats use HOME=/home/vscode
       mkdir -p /home/vscode/.cache
