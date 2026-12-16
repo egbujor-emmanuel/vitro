@@ -616,8 +616,10 @@ function validateStage1ServiceDocument(st) {
     const expected = canonicalPkgIndex[canonicalKeys[i]].slice().sort();
     const actual = st.pkgIndex[canonicalKeys[i]];
     if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+    const actualSorted = actual.slice().sort();
+    if (new Set(actual).size !== actualSorted.length) return false;
     for (let j = 0; j < expected.length; j++) {
-      if (actual[j] !== expected[j]) return false;
+      if (actualSorted[j] !== expected[j]) return false;
     }
   }
   for (const pkg of Object.keys(st.pkgIndex)) {
