@@ -219,17 +219,18 @@ function computePlan(state, day, slots) {
     const runningV = parseVersion(running.version, adv.ecosystem);
     const releases = state.releases[adv.ecosystem] && state.releases[adv.ecosystem][adv.package];
     if (!releases) continue;
-    let chosen = null;
+    const options = [];
     for (const text of Object.keys(releases)) {
       const pv = parseVersion(text, adv.ecosystem);
       if (!pv || cmpVersion(pv, runningV, adv.ecosystem) <= 0) continue;
       const yanks = state.yanks[adv.ecosystem + '|' + adv.package] || [];
       if (yanks.some(y => cmpVersion(pv, y.v, adv.ecosystem) === 0)) continue;
       if (adv.ranges.some(r => inRangeParsed(r, pv, adv.ecosystem))) continue;
-      if (!chosen || cmpVersion(pv, chosen.v, adv.ecosystem) < 0) chosen = { text, v: pv, day: releases[text] };
+      options.push({ text, v: pv, day: releases[text] });
     }
-    if (!chosen) continue;
-    candidates.push({ exp, dep, adv, chosen, weight: weightOf(exp, dep, adv, day) });
+    options.sort((a, b) => cmpVersion(a.v, b.v, adv.ecosystem));
+    if (options.length === 0) continue;
+    candidates.push({ exp, dep, adv, options, weight: weightOf(exp, dep, adv, day) });
   }
   candidates.sort((a, b) => b.weight - a.weight || (a.exp.deployment_id < b.exp.deployment_id ? -1 : a.exp.deployment_id > b.exp.deployment_id ? 1 : 0) || (a.exp.advisory_id < b.exp.advisory_id ? -1 : a.exp.advisory_id > b.exp.advisory_id ? 1 : 0));
   const upgrades = [];
@@ -238,11 +239,20 @@ function computePlan(state, day, slots) {
   for (const c of candidates) {
     const dp = c.exp.deployment_id + '|' + c.exp.ecosystem + '|' + c.exp.package;
     if (seenDepPkg.has(dp)) continue;
-    const slot = c.exp.ecosystem === 'plain' ? 'plain|' + dp : 'shared|' + c.exp.ecosystem + '|' + c.exp.package + '|' + c.chosen.text;
-    if (!slotKeys.has(slot) && slotKeys.size >= slots) continue;
+    let chosen = null;
+    let slot = null;
+    for (const option of c.options) {
+      const optionSlot = c.exp.ecosystem === 'plain' ? 'plain|' + dp : 'shared|' + c.exp.ecosystem + '|' + c.exp.package + '|' + option.text;
+      if (slotKeys.has(optionSlot) || slotKeys.size < slots) {
+        chosen = option;
+        slot = optionSlot;
+        break;
+      }
+    }
+    if (!chosen) continue;
     slotKeys.add(slot);
     seenDepPkg.add(dp);
-    upgrades.push({ deployment_id: c.exp.deployment_id, ecosystem: c.exp.ecosystem, package: c.exp.package, version: c.chosen.text });
+    upgrades.push({ deployment_id: c.exp.deployment_id, ecosystem: c.exp.ecosystem, package: c.exp.package, version: chosen.text });
   }
   upgrades.sort((a, b) => a.deployment_id < b.deployment_id ? -1 : a.deployment_id > b.deployment_id ? 1 : a.ecosystem < b.ecosystem ? -1 : a.ecosystem > b.ecosystem ? 1 : a.package < b.package ? -1 : a.package > b.package ? 1 : 0);
   return upgrades;
