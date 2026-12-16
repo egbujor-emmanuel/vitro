@@ -47,7 +47,7 @@ done
 # disputes (PROTOCOL P1). At most once per PROGRESS_SECONDS; fixed RESUME text only.
 PROGRESS_SECONDS=${PROGRESS_SECONDS:-1200}
 moves=$(timeout 60 band room messages "$ROOM" --type text 2>/dev/null | grep "^20" \
-  | grep -E "\(Agent\): (@\[\[[^]]*\]\] )*(SUITE SEALED|SUITE AMENDED|CANDIDATE|RULING|ACCEPTED|REJECTED|FINAL REPORT|GATE INCOMPLETE)" | sort | tail -1)
+  | grep -E "\(Agent\): (@\[\[[^]]*\]\] )*(SUITE SEALED|SUITE AMENDED|CANDIDATE|RULING|RESULTS|ACCEPTED|REJECTED|FINAL REPORT|GATE INCOMPLETE)" | sort | tail -1)
 if [ -n "$moves" ]; then
   tm=$(to_epoch "${moves%% *}")
   lastwake=$(grep "^progress " "$DONE" | tail -1 | cut -d' ' -f2); lastwake=${lastwake:-0}
