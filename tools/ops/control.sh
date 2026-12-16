@@ -26,6 +26,10 @@ while read -r id cmd seat _; do
       seat_ok "$seat" || continue
       timeout 60 band runtime interrupt --as "$OWNER/$seat" --host-session "default-$ROOM" 2>&1 | tail -3
       echo "$(date -u +%FT%TZ) control-interrupt $seat" >> "$WAKES" ;;
+    compact)
+      seat_ok "$seat" || continue
+      timeout 300 band runtime compact --as "$OWNER/$seat" --host-session "default-$ROOM" 2>&1 | tail -3
+      echo "$(date -u +%FT%TZ) control-compact $seat" >> "$WAKES" ;;
     guardlog)
       ls -l --time-style=+%T "$OPS/stuckguard.out" "$OPS/stuckguard.lock" 2>&1 | awk '{print $6, $5, $7}'
       tail -8 "$OPS/stuckguard.out" 2>/dev/null; tail -4 "$OPS/stuckguard.done" 2>/dev/null ;;
