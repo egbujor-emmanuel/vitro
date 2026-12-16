@@ -116,3 +116,5 @@
 115 rhelp compact
 116 rhelp new-conversation
 117 update
+118 compact verifier
+119 resume verifier
