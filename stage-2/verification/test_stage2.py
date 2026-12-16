@@ -111,6 +111,7 @@ class C(unittest.TestCase):
         return package, dep, aid
 
     def oldest(self, eco, old, candidates, expected):
+        self.setUp()
         package, dep = self.name(), self.deployment()
         self.release(eco, package, old)
         for version in candidates:
