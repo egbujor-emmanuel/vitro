@@ -33,6 +33,16 @@ while read -r id cmd seat _; do
     sessions)
       timeout 60 band sessions ${seat:+--as "$OWNER/$seat"} 2>&1 | grep -v -iE "token|secret|key" | head -40
       timeout 30 band sessions -h 2>&1 | head -20 ;;
+    newconv)
+      # Fresh provider conversation for the seat's session in this room only (its other rooms
+      # keep running). Used when a seat's turn is wedged and interrupts do not clear it.
+      seat_ok "$seat" || continue
+      rs=$(timeout 60 band sessions --as "$OWNER/$seat" 2>/dev/null | grep "^default-$ROOM " \
+        | grep -oE "runtime_session=[0-9a-f-]+" | cut -d= -f2)
+      [ -n "$rs" ] || { echo "no runtime session for $seat in this room"; continue; }
+      timeout 120 band runtime new-conversation --as "$OWNER/$seat" --runtime-session "$rs" \
+        --confirm-new-conversation 2>&1 | tail -3
+      echo "$(date -u +%FT%TZ) control-newconv $seat ($rs)" >> "$WAKES" ;;
     guardlog)
       ls -l --time-style=+%T "$OPS/stuckguard.out" "$OPS/stuckguard.lock" 2>&1 | awk '{print $6, $5, $7}'
       tail -8 "$OPS/stuckguard.out" 2>/dev/null; tail -4 "$OPS/stuckguard.done" 2>/dev/null ;;
