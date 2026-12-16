@@ -7,18 +7,21 @@ echo ALIVE
 mkdir -p "$OPS"
 # One keeper at a time: two snapshots started together after a restart once launched two
 # watchdogs, and every wake was then sent twice.
-exec 9> "$OPS/keeper.lock"
+# Children must not inherit fd 9: the daemon once kept the lock for a whole shift, so every later
+# keeper gave up as "busy" and the watchdog was never started (2026-12-16). keeper-v2 leaves that
+# stale lock behind.
+exec 9> "$OPS/keeper-v2.lock"
 flock -w 30 9 || { echo "KEEPER busy"; exit 0; }
 [ -L /tmp/jamd.log ] || ln -sf "$OPS/jamd.log" /tmp/jamd.log
 if ! band daemon status 2>/dev/null | grep -q "^daemon running"; then
   # login shell so Codespaces secrets (model keys) reach the seats
   echo "=== daemon start $(date -u +%FT%TZ) ===" >> "$OPS/jamd.log"
-  setsid nohup bash -lc 'band daemon run' >> "$OPS/jamd.log" 2>&1 < /dev/null &
+  setsid nohup bash -lc 'band daemon run' >> "$OPS/jamd.log" 2>&1 < /dev/null 9>&- &
   echo "KEEPER restarted band daemon $(date -u +%T)"
 fi
 if [ -n "$ROOM" ] && ! ps -eo args | awk '$1=="python3" && $2=="tools/watchdog.py" {f=1} END {exit !f}'; then
   (cd /workspaces/vitro && setsid nohup bash -lc "python3 tools/watchdog.py $ROOM $OWNER $WAKES $SEATS" \
-     >> "$OPS/watchdog.out" 2>&1 < /dev/null &)
+     >> "$OPS/watchdog.out" 2>&1 < /dev/null 9>&- &)
   echo "KEEPER restarted watchdog $(date -u +%T)"
 fi
 git -C "$REPO" log --format='COMMIT %h %an: %s' 2>/dev/null
