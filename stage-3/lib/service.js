@@ -334,9 +334,10 @@ function slotKeyFor(up, ecosystem) {
 }
 
 function compatibleUpgrades(state, dep, upgrades) {
-  const upgraded = new Set(upgrades.map(u => u.ecosystem + '|' + u.package));
+  const depUpgrades = upgrades.filter(u => u.deployment_id === dep.deployment_id);
+  const upgraded = new Set(depUpgrades.map(u => u.ecosystem + '|' + u.package));
   const packages = dep.packages.map(p => {
-    const u = upgrades.find(x => x.ecosystem === p.ecosystem && x.package === p.package);
+    const u = depUpgrades.find(x => x.ecosystem === p.ecosystem && x.package === p.package);
     return u ? { ecosystem: p.ecosystem, package: p.package, version: u.version } : p;
   });
   for (const p of packages) {
