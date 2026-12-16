@@ -204,3 +204,5 @@
 203 window verifier 21:1
 204 window gate 21:1
 205 update
+206 dlog reaper
+207 dlog pid
