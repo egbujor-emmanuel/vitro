@@ -61,7 +61,7 @@ jobs:
           # (09:36, 21:13) such a stale pid was this shift's own hold step (exit 143). Start this
           # shift's pids in their own slot, different for consecutive runs, far from the last one's.
           max=$(cat /proc/sys/kernel/pid_max)
-          slot=$(( 200000 + (GITHUB_RUN_NUMBER % 7) * 500000 ))
+          slot=$(( 600000 + (GITHUB_RUN_NUMBER % 7) * 480000 ))
           if [ "$slot" -lt $(( max - 600000 )) ]; then
             echo "$slot" | sudo tee /proc/sys/kernel/ns_last_pid > /dev/null && echo "pids start at $slot (pid_max $max)"
           fi
