@@ -33,7 +33,7 @@ jobs:
     timeout-minutes: 350
     env:
       CODESPACE: vitro-factory-pjxqq6wq566jh7vjj
-      HOLD_SECONDS: "18000"
+      HOLD_SECONDS: "19800"
       TICK_SECONDS: "120"
       CLAUDE_CODE_VERSION: 2.1.247
       OPENCODE_VERSION: 1.19.5

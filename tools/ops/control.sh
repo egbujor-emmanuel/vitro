@@ -34,11 +34,16 @@ while read -r id cmd seat _; do
       # snap.sh (run by the next tick) starts a fresh watchdog from the current checkout
       pkill -f "tools/watchdog.py" && echo "watchdog stopped; the next tick restarts it" || echo "no watchdog was running" ;;
     diag)
+      # optional third field: another room id (e.g. the previous stage's room) instead of the live one
+      r=$ROOM; case "${seat:-}" in [0-9a-f]*-*-*-*-*) r=$seat ;; esac
+      echo "room $r"
       for s in $SEATS; do
-        echo "-- $s"; timeout 30 band logs --as "$OWNER/$s" 2>/dev/null | grep "${ROOM:-none}" | tail -3 | cut -c1-250
+        echo "-- $s"; timeout 30 band logs --as "$OWNER/$s" 2>/dev/null | grep "${r:-none}" | tail -3 | cut -c1-250
       done
+      echo "-- latest posts"
+      timeout 60 band room messages "$r" 2>/dev/null | grep "^20" | head -6 | cut -c1-220
       echo "-- errors (newest first)"
-      timeout 60 band room messages "$ROOM" --type error 2>/dev/null | grep "^20" | head -10 | cut -c1-220
+      timeout 60 band room messages "$r" --type error 2>/dev/null | grep "^20" | head -10 | cut -c1-220
       echo "-- pending permissions"
       for s in $SEATS; do band permissions list --as "$OWNER/$s" 2>/dev/null | grep "\[pending\]" | sed "s/^/$s /" | cut -c1-200; done ;;
     *) echo "unknown command '$cmd'" ;;
