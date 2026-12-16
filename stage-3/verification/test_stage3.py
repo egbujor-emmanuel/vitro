@@ -135,6 +135,12 @@ class Stage3(unittest.TestCase):
         self.invalid(call("POST", "/releases", "feed", {"package": package, "version": "2.0.0", "day": 0,
             "requires": [{"package": package, "range": {"introduced": None, "fixed": None}}]}, self.name("k")))
 
+    def test_l1_more_than_ten_distinct_requirements_rejected(self):
+        requirements = [{"package": self.name("required"), "range": {"introduced": None, "fixed": None}}
+                        for _ in range(11)]
+        self.invalid(call("POST", "/releases", "feed", {"package": self.name(), "version": "1.0.0",
+                                                           "day": 0, "requires": requirements}, self.name("k")))
+
     def test_l1_requirement_range_uses_release_ecosystem_order(self):
         client = self.name("client")
         library = self.name("lib")
@@ -187,6 +193,22 @@ class Stage3(unittest.TestCase):
         row = next(row for row in self.exposures() if row["advisory_id"] == advisory_id)
         self.assertEqual([package], row["via"])
 
+    def test_l3_via_lists_multiple_top_level_packages_in_package_order(self):
+        library = self.name("library")
+        alpha = f"alpha-{self.ns}"
+        beta = f"beta-{self.ns}"
+        self.release(library, "1.0.0")
+        for package in (alpha, beta):
+            self.release(package, "2.0.0", requires=[{"package": library,
+                "range": {"introduced": None, "fixed": None}}])
+        self.scan("d1", [{"package": beta, "version": "2.0.0"},
+                         {"package": alpha, "version": "2.0.0"},
+                         {"package": library, "version": "1.0.0"}], 1)
+        advisory_id = self.name("a")
+        self.advisory(library, "1.0.0", "2.0.0", advisory_id=advisory_id)
+        row = next(row for row in self.exposures() if row["advisory_id"] == advisory_id)
+        self.assertEqual([alpha, beta], row["via"])
+
     def test_l4_plan_requires_all_requirements_to_hold_after_combined_upgrades(self):
         api = self.name("api")
         worker = self.name("worker")
@@ -237,6 +259,43 @@ class Stage3(unittest.TestCase):
         upgrades = self.plan(day=1, slots=10)
         self.assertEqual({(library, "2.0.0")},
                          {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"})
+
+    def test_l4_same_package_upgrades_are_isolated_by_deployment(self):
+        package = self.name("package")
+        client = self.name("client")
+        self.expect(call("POST", "/_test/reset", body={
+            "teams": [{"team_id": "t1", "token": TOKENS["team"]}],
+            "deployments": [
+                {"deployment_id": "d1", "team_id": "t1", "criticality": 2, "windows": list(range(7))},
+                {"deployment_id": "d2", "team_id": "t1", "criticality": 2, "windows": list(range(7))}],
+            "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"], "ops_token": TOKENS["ops"]}), 204)
+        for version in ("1.0.0", "1.2.0", "1.5.0", "2.0.0"):
+            self.release(package, version)
+        self.release(client, "1.0.0")
+        self.release(client, "2.0.0", requires=[{"package": package,
+            "range": {"introduced": "1.5.0", "fixed": "2.0.0"}}])
+        self.scan("d1", [{"package": package, "version": "1.0.0"}], 0)
+        self.scan("d2", [{"package": package, "version": "1.5.0"},
+                         {"package": client, "version": "1.0.0"}], 0)
+        self.advisory(package, "1.0.0", "1.2.0", day=0, advisory_id=f"ax-{self.ns}")
+        self.advisory(client, "1.0.0", "2.0.0", day=0, advisory_id=f"az-{self.ns}")
+        upgrades = self.plan(day=1, slots=10)
+        self.assertEqual({("d1", package, "1.2.0"), ("d2", client, "2.0.0")},
+                         {(item["deployment_id"], item["package"], item["version"]) for item in upgrades})
+
+    def test_l4_upgraded_packages_own_requirements_still_hold(self):
+        library = self.name("library")
+        client = self.name("client")
+        self.release(library, "1.0.0")
+        self.release(library, "2.0.0")
+        requirement = [{"package": library, "range": {"introduced": "1.0.0", "fixed": "2.0.0"}}]
+        self.release(client, "1.0.0", requires=requirement)
+        self.release(client, "2.0.0", requires=requirement)
+        self.scan("d1", [{"package": client, "version": "1.0.0"},
+                         {"package": library, "version": "1.0.0"}], 0)
+        self.advisory(library, "1.0.0", "2.0.0", day=0)
+        upgrades = self.plan(day=1, slots=10)
+        self.assertEqual([], [item for item in upgrades if item["deployment_id"] == "d1"])
 
     def test_l4_upgrade_incompatible_with_other_running_requirement_is_not_selected(self):
         api = self.name("api")
@@ -320,6 +379,19 @@ class Stage3(unittest.TestCase):
         row = next(row for row in self.exposures("?as_of=11") if row["advisory_id"] == advisory_id)
         self.assertTrue(row["overdue"])
         self.assertEqual([], [row for row in self.exposures("?as_of=12") if row["advisory_id"] == advisory_id])
+
+    def test_l5_overdue_is_strictly_after_fix_by(self):
+        package = self.name()
+        self.release(package, "1.0.0")
+        self.scan("d1", [{"package": package, "version": "1.0.0"}], 1)
+        advisory_id = self.name("a")
+        self.advisory(package, "1.0.0", "2.0.0", day=2, severity=50, advisory_id=advisory_id)
+        for day, expected in ((92, False), (93, True)):
+            self.expect(call("POST", "/deployments/d1/changes", "ops",
+                             {"day": day, "criticality": 2, "windows": list(range(7))}, self.name("k")), 200)
+            row = next(row for row in self.exposures(f"?as_of={day}") if row["advisory_id"] == advisory_id)
+            self.assertEqual(92, row["fix_by"])
+            self.assertEqual(expected, row["overdue"])
 
     def test_l5_historical_summary_counts_and_risk(self):
         package = self.name()
@@ -427,7 +499,8 @@ class Stage3(unittest.TestCase):
         document = self.expect(call("GET", "/_test/export"), 200)
         first = call("POST", "/_test/import", body=document)
         self.assertEqual(204, first[0], first[2])
-        self.assertEqual(first, call("POST", "/_test/import", body=document))
+        replay = call("POST", "/_test/import", body=document)
+        self.assertEqual((first[0], first[2]), (replay[0], replay[2]))
 
     def test_l7_policy_selects_oldest_allowed_closing_version_and_rewalks(self):
         client = self.name("client")
