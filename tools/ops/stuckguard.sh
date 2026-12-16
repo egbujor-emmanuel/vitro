@@ -97,8 +97,12 @@ done
 # PROGRESS_SECONDS while the stage is open, so wake the coordinator, whose mandate is to rule on
 # disputes (PROTOCOL P1), then every seat in the room if the stall continues. At most once per PROGRESS_SECONDS; fixed RESUME text only.
 PROGRESS_SECONDS=${PROGRESS_SECONDS:-600}
-moves=$(timeout 60 band room messages "$ROOM" --type text 2>/dev/null | grep "^20" \
-  | grep -E "\(Agent\): (@\[\[[^]]*\]\] )*(SUITE SEALED|SUITE AMENDED|CANDIDATE|RULING|RESULTS|ACCEPTED|REJECTED|FINAL REPORT|GATE INCOMPLETE)" | sort | tail -1)
+texts=$(timeout 60 band room messages "$ROOM" --type text 2>/dev/null | grep "^20")
+moves=$(echo "$texts" \
+  | grep -E "\(Agent\): (@\[\[[^]]*\]\] )*(ROSTER|LEDGER|TASK|SUITE SEALED|SUITE AMENDED|CANDIDATE|RULING|RESULTS|ACCEPTED|REJECTED|STAGE CLOSED|FINAL REPORT|GATE INCOMPLETE)" | sort | tail -1)
+# Before the first such post the clock runs from the stage's dispatch (the human's post), so a
+# coordinator that stalls before it posts anything is still woken.
+[ -n "$moves" ] || moves=$(echo "$texts" | grep -E "\(User\): " | sort | tail -1)
 if [ -n "$moves" ]; then
   tm=$(to_epoch "${moves%% *}")
   lastwake=$(grep "^progress " "$DONE" | tail -1 | cut -d' ' -f2); lastwake=${lastwake:-0}
