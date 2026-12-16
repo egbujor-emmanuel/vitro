@@ -43,6 +43,17 @@ while read -r id cmd seat _; do
       timeout 120 band runtime new-conversation --as "$OWNER/$seat" --runtime-session "$rs" \
         --confirm-new-conversation 2>&1 | tail -3
       echo "$(date -u +%FT%TZ) control-newconv $seat ($rs)" >> "$WAKES" ;;
+    killrt)
+      # Stop the seat's runtime process for this room only; the daemon starts it again on the
+      # next message. Used when a wedged turn ignores interrupts.
+      seat_ok "$seat" || continue
+      pid=$(timeout 60 band sessions --as "$OWNER/$seat" 2>/dev/null | grep "^default-$ROOM " \
+        | grep -oE " pid=[0-9]+" | cut -d= -f2)
+      [ -n "$pid" ] || { echo "no runtime pid for $seat in this room"; continue; }
+      kill "$pid" 2>/dev/null; sleep 3; kill -9 "$pid" 2>/dev/null
+      echo "stopped pid $pid"; echo "$(date -u +%FT%TZ) control-killrt $seat (pid $pid)" >> "$WAKES" ;;
+    threadmodels)
+      bash "$here/thread_models.sh" 2>&1 | tail -10 ;;
     guardlog)
       ls -l --time-style=+%T "$OPS/stuckguard.out" "$OPS/stuckguard.lock" 2>&1 | awk '{print $6, $5, $7}'
       tail -8 "$OPS/stuckguard.out" 2>/dev/null; tail -4 "$OPS/stuckguard.done" 2>/dev/null ;;
