@@ -173,3 +173,8 @@
 172 acts builder-2
 173 acts verifier
 174 repo
+175 acts builder-2
+176 acts verifier
+177 acts coordinator
+178 acts auditor
+179 repo
