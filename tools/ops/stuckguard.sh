@@ -78,11 +78,10 @@ if [ -n "$moves" ]; then
   tm=$(to_epoch "${moves%% *}")
   lastwake=$(grep "^progress " "$DONE" | tail -1 | cut -d' ' -f2); lastwake=${lastwake:-0}
   if [ -n "$tm" ] && [ $(( now - tm )) -ge "$PROGRESS_SECONDS" ] && [ $(( now - lastwake )) -ge "$PROGRESS_SECONDS" ]; then
-    # First wake of a stall goes to the coordinator. If the stall outlives that wake, a seat
-    # that owes the next move missed it (on 2026-12-16 builder-2 and the verifier both sat on a
-    # REJECTED that mentioned them), so wake every seat working in this room.
-    prior=$(awk -v t="$tm" '$1=="progress" && $2>t' "$DONE" | wc -l)
-    targets="coordinator"; [ "$prior" -ge 1 ] && [ -n "$inroom" ] && targets=$(echo $inroom)
+    # Wake every seat working in this room: the seat that owes the next move is often one that
+    # missed a request (on 2026-12-16 builder-2 and the verifier each sat on gate requests that
+    # mentioned them). An idle seat declines in seconds; the coordinator is always included.
+    targets="coordinator"; [ -n "$inroom" ] && targets=$(echo $inroom)
     echo "progress $now" >> "$DONE"
     mentions=""; for t in $targets; do mentions="$mentions@$OWNER/$t "; done
     text="${mentions}RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
