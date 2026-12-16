@@ -11,6 +11,9 @@ STUCK_SECONDS=${STUCK_SECONDS:-600}
 DONE="$OPS/stuckguard.done"; touch "$DONE"
 now=$(date -u +%s)
 IDLE_SECONDS=${IDLE_SECONDS:-300}
+# Interrupt the seat's turn in this room; the bare form only reaches its parked default session.
+room_interrupt() { timeout 60 band runtime interrupt --as "$OWNER/$1" --host-session "default-$ROOM" > /dev/null 2>&1 \
+  || timeout 60 band runtime interrupt --as "$OWNER/$1" > /dev/null 2>&1; }
 to_epoch() { local t=${1%%Z*}; date -u -d "${t%.*}Z" +%s 2>/dev/null; }
 for s in $SEATS; do
   log=$(timeout 30 band logs --as "$OWNER/$s" 2>/dev/null)
@@ -36,7 +39,7 @@ for s in $SEATS; do
   [ "$age" -ge "$STUCK_SECONDS" ] || continue
   grep -qxF "$s $stamp" "$DONE" && continue
   echo "$s $stamp" >> "$DONE"
-  timeout 60 band runtime interrupt --as "$OWNER/$s" > /dev/null 2>&1
+  room_interrupt "$s"
   text="@$OWNER/$s RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
   out=$(timeout 60 band send "$ROOM" "$text" --as "$OWNER/watchdog" 2>&1 | tr '\n' ' ' | cut -c1-120)
   echo "$(date -u +%FT%TZ) stuck-guard $s: tool call open $((age / 60)) min, interrupted; $out" >> "$WAKES"
@@ -57,7 +60,7 @@ for s in $SEATS; do
   lastloop=$(grep "^loop $s " "$DONE" | tail -1 | cut -d' ' -f3); lastloop=${lastloop:-0}
   [ "$first" -gt "$lastloop" ] || continue
   echo "loop $s $now" >> "$DONE"
-  timeout 60 band runtime interrupt --as "$OWNER/$s" > /dev/null 2>&1
+  room_interrupt "$s"
   text="@$OWNER/$s RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
   out=$(timeout 60 band send "$ROOM" "$text" --as "$OWNER/watchdog" 2>&1 | tr '\n' ' ' | cut -c1-120)
   echo "$(date -u +%FT%TZ) loop-guard $s: same thought $LOOP_REPEATS times in a row, interrupted; $out" >> "$WAKES"

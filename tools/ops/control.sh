@@ -24,7 +24,10 @@ while read -r id cmd seat _; do
       echo "$(date -u +%FT%TZ) control-resume $seat: $out" >> "$WAKES"; echo "$out" ;;
     interrupt)
       seat_ok "$seat" || continue
-      timeout 60 band runtime interrupt --as "$OWNER/$seat" 2>&1 | tail -3 ;;
+      timeout 60 band runtime interrupt --as "$OWNER/$seat" --host-session "default-$ROOM" 2>&1 | tail -3
+      echo "$(date -u +%FT%TZ) control-interrupt $seat" >> "$WAKES" ;;
+    rhelp)
+      timeout 30 band runtime "${seat:-interrupt}" -h 2>&1 | head -30 ;;
     update)
       git -C "$here/../.." pull -q --ff-only origin main 2>&1 | tail -2; git -C "$here/../.." log --oneline -1 ;;
     seats)
