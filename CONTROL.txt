@@ -52,3 +52,5 @@
 51 models verifier
 52 update
 53 nvmodels
+54 update
+55 seats
