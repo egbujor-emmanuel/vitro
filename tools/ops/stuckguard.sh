@@ -42,4 +42,21 @@ for s in $SEATS; do
   echo "$(date -u +%FT%TZ) stuck-guard $s: tool call open $((age / 60)) min, interrupted; $out" >> "$WAKES"
   echo "stuck-guard: $s interrupted after $((age / 60)) min in one tool call"
 done
+# Progress guard: no stage-moving post (suite, candidate, ruling, verdict, report) for
+# PROGRESS_SECONDS while the stage is open, so wake the coordinator, whose mandate is to rule on
+# disputes (PROTOCOL P1). At most once per PROGRESS_SECONDS; fixed RESUME text only.
+PROGRESS_SECONDS=${PROGRESS_SECONDS:-1200}
+moves=$(timeout 60 band room messages "$ROOM" --type text 2>/dev/null | grep "^20" \
+  | grep -E "\(Agent\): (@\[\[[^]]*\]\] )*(SUITE SEALED|SUITE AMENDED|CANDIDATE|RULING|ACCEPTED|REJECTED|FINAL REPORT|GATE INCOMPLETE)" | sort | tail -1)
+if [ -n "$moves" ]; then
+  tm=$(to_epoch "${moves%% *}")
+  lastwake=$(grep "^progress " "$DONE" | tail -1 | cut -d' ' -f2); lastwake=${lastwake:-0}
+  if [ -n "$tm" ] && [ $(( now - tm )) -ge "$PROGRESS_SECONDS" ] && [ $(( now - lastwake )) -ge "$PROGRESS_SECONDS" ]; then
+    echo "progress $now" >> "$DONE"
+    text="@$OWNER/coordinator RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
+    out=$(timeout 60 band send "$ROOM" "$text" --as "$OWNER/watchdog" 2>&1 | tr '\n' ' ' | cut -c1-120)
+    echo "$(date -u +%FT%TZ) progress-guard coordinator: no stage-moving post for $(( (now - tm) / 60 )) min, woken; $out" >> "$WAKES"
+    echo "progress-guard: coordinator woken after $(( (now - tm) / 60 )) min without a stage-moving post"
+  fi
+fi
 exit 0
