@@ -147,6 +147,9 @@ jobs:
               echo "shift run $GITHUB_RUN_ID, $(date -u +%FT%TZ)"; cat "$OPS/autopilot.state"; echo "--- tick"; echo "$1"
               echo "--- room $ROOM (newest first, watchdog wakes hidden)"
               band room messages "$ROOM" --type text 2>/dev/null | grep "^20" | grep -v "watchdog (Agent)" | head -25 | cut -c1-700
+              echo "--- gate's latest message, in full"
+              band room messages "$ROOM" --type text 2>/dev/null \
+                | awk '/^20[0-9-]+T[0-9:.]+Z \[/{p=0} /^20[0-9-]+T[0-9:.]+Z \[text\] gate \(Agent\)/{if(!d){p=1;d=1}} p' | head -60 | cut -c1-400
               echo "--- provider errors, last 100"; band room messages "$ROOM" --type error 2>/dev/null | grep -c "^20"
               echo "--- seat processes"; ps -eo etime,args | grep -E "opencode acp|claude --print|acp_noop" | grep -v grep | cut -c1-120
               echo "--- autopilot.log"; tail -15 "$OPS/autopilot.log" | cut -c1-300
