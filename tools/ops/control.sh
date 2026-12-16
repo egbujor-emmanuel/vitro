@@ -50,6 +50,8 @@ while read -r id cmd seat _; do
       pid=$(timeout 60 band sessions --as "$OWNER/$seat" 2>/dev/null | grep "^default-$ROOM " \
         | grep -oE " pid=[0-9]+" | cut -d= -f2)
       [ -n "$pid" ] || { echo "no runtime pid for $seat in this room"; continue; }
+      case "$(tr '\0' ' ' < /proc/$pid/cmdline 2>/dev/null)" in
+        *opencode*) ;; *) echo "pid $pid is not an OpenCode runtime; not stopped"; continue ;; esac
       kill "$pid" 2>/dev/null; sleep 3; kill -9 "$pid" 2>/dev/null
       echo "stopped pid $pid"; echo "$(date -u +%FT%TZ) control-killrt $seat (pid $pid)" >> "$WAKES" ;;
     threadmodels)

@@ -88,6 +88,8 @@ for s in $inroom; do
   echo "wedge $s $now" >> "$DONE"
   line=$(timeout 60 band sessions --as "$OWNER/$s" 2>/dev/null | grep "^default-$ROOM ")
   pid=$(echo "$line" | grep -oE " pid=[0-9]+" | cut -d= -f2); rs=$(echo "$line" | grep -oE "runtime_session=[0-9a-f-]+" | cut -d= -f2)
+  # only ever an OpenCode runtime: a pid restored from another machine's state may now be anything
+  case "$(tr '\0' ' ' < /proc/$pid/cmdline 2>/dev/null)" in *opencode*) ;; *) pid="" ;; esac
   [ -n "$pid" ] && { kill "$pid" 2>/dev/null; sleep 3; kill -9 "$pid" 2>/dev/null; }
   [ -n "$rs" ] && timeout 240 band runtime new-conversation --as "$OWNER/$s" --runtime-session "$rs" --confirm-new-conversation > /dev/null 2>&1
   text="@$OWNER/$s RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
