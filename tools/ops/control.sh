@@ -44,6 +44,14 @@ while read -r id cmd seat _; do
       timeout 60 band room messages "$r" 2>/dev/null | grep "^20" | head -6 | cut -c1-220
       echo "-- errors (newest first)"
       timeout 60 band room messages "$r" --type error 2>/dev/null | grep "^20" | head -10 | cut -c1-220
+      echo "-- watchdog"
+      ps -eo pid,etime,args | grep "[t]ools/watchdog.py" | cut -c1-160
+      ls -l /tmp/jamd.log 2>&1 | cut -c1-160
+      echo "rejections logged for this room: $(grep -c "rejected a prompt.*chat_id=$r" /tmp/jamd.log 2>/dev/null)"
+      tail -5 "$OPS/watchdog.out" 2>/dev/null | cut -c1-200
+      for s in builder-2 verifier coordinator; do
+        echo "turn ends $s: $(timeout 30 band logs --as "$OWNER/$s" 2>/dev/null | grep -c "turn_ended session default-$r")"
+      done
       echo "-- pending permissions"
       for s in $SEATS; do band permissions list --as "$OWNER/$s" 2>/dev/null | grep "\[pending\]" | sed "s/^/$s /" | cut -c1-200; done ;;
     *) echo "unknown command '$cmd'" ;;
