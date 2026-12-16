@@ -520,6 +520,115 @@ function validateServiceDocument(st) {
   return true;
 }
 
+function validateStage1ServiceDocument(st) {
+  if (!isMap(st)) return false;
+  if (!exactKeys(st, ['fmt', 'applied_seq', 'highest_day', 'feed_token', 'scanner_token', 'ops_token',
+    'teams', 'deployments', 'releases', 'advisories', 'plans', 'exposures', 'used_tokens', 'idempotency', 'pkgIndex', 'exportHash'])) return false;
+  if (st.fmt !== 'exposure-stage1-v1') return false;
+  if (!isInt(st.applied_seq) || st.applied_seq < 0) return false;
+  if (!isInt(st.highest_day) || st.highest_day < 0) return false;
+  for (const k of ['feed_token', 'scanner_token', 'ops_token']) {
+    if (!isNonEmptyStr(st[k])) return false;
+  }
+  if (!isMap(st.teams) || !isMap(st.deployments) || !isMap(st.releases) || !isMap(st.advisories) ||
+      !isMap(st.plans) || !isMap(st.used_tokens) || !isMap(st.idempotency) || !isMap(st.pkgIndex) ||
+      !Array.isArray(st.exposures)) return false;
+  for (const tid of Object.keys(st.teams)) {
+    if (!ID_RE.test(tid) || !isNonEmptyStr(st.teams[tid])) return false;
+  }
+  for (const depId of Object.keys(st.deployments)) {
+    const d = st.deployments[depId];
+    if (!isMap(d) || !exactKeys(d, ['deployment_id', 'team_id', 'criticality', 'windows', 'packages', 'last_scan_day', 'changes'])) return false;
+    if (d.deployment_id !== depId || !ID_RE.test(depId) || !(d.team_id in st.teams)) return false;
+    if (!isInt(d.criticality) || d.criticality < 1 || d.criticality > 5 || !validImportWindows(d.windows) || !isMap(d.packages)) return false;
+    for (const p of Object.keys(d.packages)) {
+      if (!NAME_RE.test(p) || parseVersion(d.packages[p], 'plain') === null) return false;
+    }
+    if (d.last_scan_day !== null && (!isInt(d.last_scan_day) || d.last_scan_day < 0)) return false;
+    if (!Array.isArray(d.changes)) return false;
+    for (const c of d.changes) {
+      if (!isMap(c) || !exactKeys(c, ['day', 'criticality', 'windows'])) return false;
+      if (!isInt(c.day) || c.day < 0 || !isInt(c.criticality) || c.criticality < 1 || c.criticality > 5 || !validImportWindows(c.windows)) return false;
+    }
+  }
+  for (const pkg of Object.keys(st.releases)) {
+    if (!NAME_RE.test(pkg) || !isMap(st.releases[pkg])) return false;
+    for (const v of Object.keys(st.releases[pkg])) {
+      if (parseVersion(v, 'plain') === null || !isInt(st.releases[pkg][v]) || st.releases[pkg][v] < 0) return false;
+    }
+  }
+  for (const advId of Object.keys(st.advisories)) {
+    const a = st.advisories[advId];
+    if (!isMap(a) || !exactKeys(a, ['advisory_id', 'package', 'ranges', 'severity', 'likelihood', 'published_day', 'exploited_day'])) return false;
+    if (a.advisory_id !== advId || !ID_RE.test(advId) || !NAME_RE.test(a.package)) return false;
+    if (!Array.isArray(a.ranges) || a.ranges.length < 1 || a.ranges.length > 10) return false;
+    for (const r of a.ranges) {
+      if (!isMap(r) || !exactKeys(r, ['introduced', 'fixed', 'introducedV', 'fixedV'])) return false;
+      if (r.introduced !== null && parseVersion(r.introduced, 'plain') === null) return false;
+      if (r.fixed !== null && parseVersion(r.fixed, 'plain') === null) return false;
+      if (r.introduced !== null && r.fixed !== null && cmpVersion(parseVersion(r.introduced, 'plain'), parseVersion(r.fixed, 'plain')) >= 0) return false;
+      if (JSON.stringify(r.introducedV) !== JSON.stringify(r.introduced === null ? null : parseVersion(r.introduced, 'plain'))) return false;
+      if (JSON.stringify(r.fixedV) !== JSON.stringify(r.fixed === null ? null : parseVersion(r.fixed, 'plain'))) return false;
+    }
+    if (!isInt(a.severity) || a.severity < 0 || a.severity > 100) return false;
+    if (!isInt(a.likelihood) || a.likelihood < 0 || a.likelihood > 1000) return false;
+    if (!isInt(a.published_day) || a.published_day < 0) return false;
+    if (a.exploited_day !== null && (!isInt(a.exploited_day) || a.exploited_day < 0)) return false;
+  }
+  for (const dayKey of Object.keys(st.plans)) {
+    const p = st.plans[dayKey];
+    if (!/^(0|[1-9][0-9]*)$/.test(dayKey) || !isMap(p) || !exactKeys(p, ['slots', 'upgrades'])) return false;
+    if (!isInt(p.slots) || p.slots < 0 || p.slots > 1000 || !Array.isArray(p.upgrades)) return false;
+    for (const u of p.upgrades) {
+      if (!isMap(u) || !exactKeys(u, ['deployment_id', 'package', 'version'])) return false;
+      if (!(u.deployment_id in st.deployments) || !st.releases[u.package] || st.releases[u.package][u.version] === undefined) return false;
+    }
+  }
+  for (const e of st.exposures) {
+    if (!isMap(e) || !exactKeys(e, ['deployment_id', 'advisory_id', 'package', 'version', 'opened_day', 'fix_by', 'closed_day'])) return false;
+    if (!(e.deployment_id in st.deployments) || !(e.advisory_id in st.advisories)) return false;
+    if (e.package !== st.advisories[e.advisory_id].package || parseVersion(e.version, 'plain') === null) return false;
+    if (!isInt(e.opened_day) || e.opened_day < 0 || !isInt(e.fix_by) || e.fix_by < e.opened_day) return false;
+    if (e.closed_day !== null && (!isInt(e.closed_day) || e.closed_day < e.opened_day)) return false;
+  }
+  for (const tok of Object.keys(st.used_tokens)) {
+    if (!isNonEmptyStr(tok) || st.used_tokens[tok] !== true) return false;
+  }
+  for (const callerId of Object.keys(st.idempotency)) {
+    if (!isNonEmptyStr(callerId) || !isMap(st.idempotency[callerId])) return false;
+    for (const key of Object.keys(st.idempotency[callerId])) {
+      const rec = st.idempotency[callerId][key];
+      if (!isNonEmptyStr(key) || !isMap(rec) || !exactKeys(rec, ['path', 'bodyKey', 'status', 'body'])) return false;
+      if (typeof rec.path !== 'string' || typeof rec.bodyKey !== 'string' || !isInt(rec.status)) return false;
+    }
+  }
+  const canonicalPkgIndex = {};
+  for (const advId of Object.keys(st.advisories)) {
+    const adv = st.advisories[advId];
+    if (!canonicalPkgIndex[adv.package]) canonicalPkgIndex[adv.package] = [];
+    canonicalPkgIndex[adv.package].push(advId);
+  }
+  const canonicalKeys = Object.keys(canonicalPkgIndex).sort();
+  const providedKeys = Object.keys(st.pkgIndex).sort();
+  if (canonicalKeys.length !== providedKeys.length) return false;
+  for (let i = 0; i < canonicalKeys.length; i++) {
+    if (canonicalKeys[i] !== providedKeys[i]) return false;
+    const expected = canonicalPkgIndex[canonicalKeys[i]].slice().sort();
+    const actual = st.pkgIndex[canonicalKeys[i]];
+    if (!Array.isArray(actual) || actual.length !== expected.length) return false;
+    for (let j = 0; j < expected.length; j++) {
+      if (actual[j] !== expected[j]) return false;
+    }
+  }
+  for (const pkg of Object.keys(st.pkgIndex)) {
+    if (!NAME_RE.test(pkg) || !Array.isArray(st.pkgIndex[pkg])) return false;
+    for (const advId of st.pkgIndex[pkg]) {
+      if (!ID_RE.test(advId) || !(advId in st.advisories) || st.advisories[advId].package !== pkg) return false;
+    }
+  }
+  return true;
+}
+
 function convertStage1Document(body) {
   if (!isMap(body) || body.fmt !== 'exposure-stage1-v1') return null;
   if (!isMap(body.teams) || !isMap(body.deployments) || !isMap(body.releases) || !isMap(body.advisories) || !isMap(body.plans) || !Array.isArray(body.exposures)) return null;
@@ -620,8 +729,16 @@ function convertStage2Document(body) {
 }
 
 function doImport(body) {
-  const stage1 = convertStage1Document(body);
-  if (stage1) return { status: 204, body: null, replaceState: stage1, replacePersist: true };
+  if (isMap(body) && body.fmt === 'exposure-stage1-v1') {
+    if (!validateStage1ServiceDocument(body)) return fail('not a service document');
+    if (!body.exportHash) return fail('missing export integrity hash');
+    const expected = Buffer.from(body.exportHash, 'hex');
+    const computed = Buffer.from(computeExportHash(body), 'hex');
+    if (expected.length !== computed.length || !crypto.timingSafeEqual(expected, computed)) return fail('export integrity check failed');
+    const stage1 = convertStage1Document(body);
+    if (!stage1) return fail('not a service document');
+    return { status: 204, body: null, replaceState: stage1, replacePersist: true };
+  }
   const stage2 = convertStage2Document(body);
   if (stage2) {
     if (!body.exportHash) return fail('missing export integrity hash');
