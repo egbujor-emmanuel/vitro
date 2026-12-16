@@ -110,53 +110,43 @@ function cmpHeron(a, b) {
   return 0;
 }
 
-function splitRuns(part) {
-  const runs = [];
-  let i = 0;
-  while (i < part.length) {
-    const digit = /\d/.test(part[i]);
-    let j = i + 1;
-    while (j < part.length && /\d/.test(part[j]) === digit) j++;
-    runs.push({ digit, text: part.slice(i, j) });
-    i = j;
+function craneRun(part, index, digit) {
+  let end = index;
+  while (end < part.length && /\d/.test(part[end]) === digit) end++;
+  return { text: part.slice(index, end), end };
+}
+
+function cmpCraneNonDigit(a, b) {
+  const limit = Math.min(a.length, b.length);
+  for (let i = 0; i < limit; i++) {
+    if (a[i] === b[i]) continue;
+    const rank = ch => ch === '~' ? 0 : ch === '+' ? 4 : ch === '.' ? 3 : 2;
+    const ra = rank(a[i]), rb = rank(b[i]);
+    if (ra !== rb) return ra < rb ? -1 : 1;
+    return a[i] < b[i] ? -1 : 1;
   }
-  return runs;
+  if (a.length === b.length) return 0;
+  if (a.length < b.length) return b[limit] === '~' ? 1 : -1;
+  return a[limit] === '~' ? -1 : 1;
 }
 
 function cmpCranePart(a, b) {
-  const ar = splitRuns(a), br = splitRuns(b);
-  for (let i = 0; i < Math.max(ar.length, br.length); i++) {
-    const x = ar[i], y = br[i];
-    const xe = !x, ye = !y;
-    if (xe && ye) continue;
-    if (xe || ye) {
-      const present = x || y;
-      if (present.digit) {
-        const pv = Number(present.text);
-        if (pv !== 0) return xe ? -1 : 1;
-        continue;
-      }
-      const ch = present.text[0];
-      const rank = c => c === undefined ? 1 : c === '~' ? 0 : c === '+' ? 4 : c === '.' ? 3 : 2;
-      if (rank(ch) !== 1) return rank(ch) < 1 ? -1 : 1;
-      continue;
-    }
-    if (x.digit && y.digit) {
-      const xn = Number(x.text), yn = Number(y.text);
-      if (xn !== yn) return xn < yn ? -1 : 1;
-    } else if (x.digit !== y.digit) {
-      return x.digit ? 1 : -1;
+  let i = 0, j = 0, position = 0;
+  while (i < a.length || j < b.length) {
+    const digit = position % 2 === 1;
+    const x = craneRun(a, i, digit), y = craneRun(b, j, digit);
+    let comparison;
+    if (digit) {
+      const xv = x.text === '' ? 0 : Number(x.text);
+      const yv = y.text === '' ? 0 : Number(y.text);
+      comparison = xv === yv ? 0 : xv < yv ? -1 : 1;
     } else {
-      let c = 0;
-      for (let j = 0; j < Math.max(x.text.length, y.text.length); j++) {
-        const cx = x.text[j], cy = y.text[j];
-        if (cx === cy) continue;
-        const rank = ch => ch === undefined ? 1 : ch === '~' ? 0 : ch === '+' ? 4 : ch === '.' ? 3 : 2;
-        const rx = rank(cx), ry = rank(cy);
-        if (rx !== ry) return rx < ry ? -1 : 1;
-        return cx < cy ? -1 : 1;
-      }
+      comparison = cmpCraneNonDigit(x.text, y.text);
     }
+    if (comparison !== 0) return comparison;
+    i = x.end;
+    j = y.end;
+    position++;
   }
   return 0;
 }
