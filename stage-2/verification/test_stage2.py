@@ -238,11 +238,19 @@ class Versions(C):
                 ("1.0", ["1.0.post1", "1!0.0"], "1.0.post1"), ("0.9", ["1.0", "1.0.0.1"], "1.0")):
             self.oldest("heron", old, candidates, expected)
 
+    def test_l5_heron_epoch_boundary(self):
+        self.oldest("heron", "1.0", ["1!0.1"], "1!0.1")
+
     def test_l6_crane_grammar_epoch_revision_specials(self):
         self.grammar("crane")
         for old, candidates, expected in (("1.0~rc1", ["1.0", "1:0.1"], "1.0"),
                 ("1.0", ["1.0-1", "1.0.1"], "1.0-1"), ("1.0", ["1.0+dfsg.1", "1.0.1"], "1.0+dfsg.1")):
             self.oldest("crane", old, candidates, expected)
+
+    def test_l6_crane_tilde_boundary(self):
+        self.oldest("crane", "1.0~rc1", ["1.0"], "1.0")
+        self.oldest("crane", "1.0~", ["1.0"], "1.0")
+        self.oldest("crane", "1.0~rc1", ["1.0rc1", "1.0"], "1.0rc1")
 
 
 class Yanks(C):
@@ -254,11 +262,20 @@ class Yanks(C):
                                   "version": requested, "day": 9}, self.name("k")), 200)
             self.assertEqual({"ecosystem": eco, "package": package, "version": released, "day": 9}, got["yank"])
             again = call("POST", "/yanks", "feed", {"ecosystem": eco, "package": package,
-                                                    "version": released, "day": 10}, self.name("k"))
+                                                    "version": requested, "day": 10}, self.name("k"))
             self.assertEqual((409, "already_yanked"), (again[0], code(again[2])))
         unknown = call("POST", "/yanks", "feed", {"ecosystem": "heron", "package": self.name(),
                                                   "version": "9.9", "day": 9}, self.name("k"))
         self.assertEqual((409, "unknown_release"), (unknown[0], code(unknown[2])))
+
+    def test_l8_duplicate_yank_uses_semantic_identity(self):
+        package = self.name()
+        self.release("heron", package, "2.0", day=9)
+        self.status(call("POST", "/yanks", "feed", {"ecosystem": "heron", "package": package,
+                              "version": "2.0", "day": 9}, self.name("k")), 200)
+        again = call("POST", "/yanks", "feed", {"ecosystem": "heron", "package": package,
+                                                "version": "2.0.0", "day": 10}, self.name("k"))
+        self.assertEqual((409, "already_yanked"), (again[0], code(again[2])))
 
     def test_l8_auth_validation_idempotency(self):
         package = self.name()
@@ -433,6 +450,51 @@ class Dashboard(C):
         parser.feed(body)
         if parser.options:
             self.assertEqual(["", *ECOS], parser.options)
+
+    def test_l14_dashboard_displays_exactly_fifty_of_more_than_fifty(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as error:
+            self.fail("Playwright with Chromium is required for dashboard verification: " + str(error))
+        packages = []
+        for _ in range(51):
+            package = self.name("p")
+            self.release("heron", package, "1.0")
+            self.release("heron", package, "2.0")
+            self.advisory("heron", package, "1.0", "2.0")
+            packages.append({"ecosystem": "heron", "package": package, "version": "1.0"})
+        dep = self.deployment()
+        self.scan(dep, packages)
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.goto(BASE + "/dashboard")
+            page.get_by_test_id("dashboard-token").fill(TOKENS["ops"])
+            page.get_by_test_id("dashboard-open").click()
+            page.get_by_test_id("summary-day").wait_for(state="visible")
+            self.assertEqual(50, page.get_by_test_id("exposures").locator(":scope > *").count())
+            browser.close()
+
+    def test_l14_dashboard_exploited_takes_precedence_over_overdue(self):
+        try:
+            from playwright.sync_api import sync_playwright
+        except ImportError as error:
+            self.fail("Playwright with Chromium is required for dashboard verification: " + str(error))
+        _, dep, aid = self.fixture("heron", "1.0", "2.0")
+        self.status(call("POST", f"/advisories/{aid}/exploited", "feed", {"day": 100}, self.name("k")), 200)
+        rows = self.status(call("GET", "/exposures", "ops"), 200)
+        row = next(r for r in rows.get("exposures", rows) if r["deployment_id"] == dep and r["advisory_id"] == aid)
+        self.assertTrue(row["exploited"])
+        self.assertTrue(row["overdue"])
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(headless=True)
+            page = browser.new_page()
+            page.goto(BASE + "/dashboard")
+            page.get_by_test_id("dashboard-token").fill(TOKENS["ops"])
+            page.get_by_test_id("dashboard-open").click()
+            page.get_by_test_id("summary-day").wait_for(state="visible")
+            self.assertEqual("exploited", page.get_by_test_id(f"exposure-{dep}/{aid}-state").inner_text())
+            browser.close()
 
     def test_l14_l15_l16_l17_browser_flow(self):
         try:
