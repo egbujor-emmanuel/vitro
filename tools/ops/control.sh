@@ -66,6 +66,10 @@ while read -r id cmd seat arg _; do
     guardlog)
       ls -l --time-style=+%T "$OPS/stuckguard.out" "$OPS/stuckguard.lock" 2>&1 | awk '{print $6, $5, $7}'
       tail -8 "$OPS/stuckguard.out" 2>/dev/null; tail -4 "$OPS/stuckguard.done" 2>/dev/null ;;
+    dlog)
+      # daemon log lines with one word (e.g. reaper, pid, stopped); secret-looking lines dropped
+      case "$seat" in [A-Za-z_]*) ;; *) echo "dlog needs a word"; continue ;; esac
+      grep -i -- "$seat" "$OPS/jamd.log" 2>/dev/null | grep -viE "key|token|secret|credential|bearer|auth" | tail -30 | cut -c1-260 ;;
     bhelp)
       # help for any band subcommand, e.g. "bhelp room messages"
       timeout 30 band ${seat:-} ${arg:-} -h 2>&1 | head -40 ;;

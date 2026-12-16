@@ -139,6 +139,9 @@ jobs:
           STATUS_TOKEN: ${{ github.token }}
         run: |
           set +e   # a failed tick or status push must not end the shift
+          # A stray SIGTERM (2026-12-16 09:36 and 21:13, exit 143) must not end the shift either.
+          # A handler, not an ignore: children exec with the default action, so seats stay stoppable.
+          trap 'echo "$(date -u +%T) SIGTERM to the hold step ignored"' TERM
           cd /workspaces/vitro
           # A job's log is unreadable until the job ends, so each tick also force-pushes one
           # STATUS.txt (autopilot state, tick, the room's latest posts) to the factory-status branch.
