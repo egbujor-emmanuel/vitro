@@ -54,7 +54,7 @@ while read -r id cmd seat _; do
       # the judged repository's state: recent commits and uncommitted files (names only)
       git -C "$REPO" log --format='%h %ad %an: %s' --date=format:%H:%M -6 2>&1 | cut -c1-150
       echo "-- uncommitted"; git -C "$REPO" status --short 2>&1 | head -15
-      echo "-- stage-3 files changed since the copy"; find "$REPO/stage-3" -newer "$REPO/stage-3/verification" -type f -not -path "*/node_modules/*" -not -path "*/.git/*" 2>/dev/null | sed "s|$REPO/||" | head -15 ;;
+      echo "-- stage-3 files changed in the last 4 h (time size path)"; find "$REPO/stage-3" -type f -mmin -240 -not -path "*/node_modules/*" -not -path "*/.git/*" -not -name "*.pyc" -printf "%TH:%TM %s %P\n" 2>/dev/null | sort | tail -15 ;;
     diag)
       # optional third field: another room id (e.g. the previous stage's room) instead of the live one
       r=$ROOM; case "${seat:-}" in [0-9a-f]*-*-*-*-*) r=$seat ;; esac
