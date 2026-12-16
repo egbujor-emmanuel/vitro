@@ -119,6 +119,8 @@ jobs:
           .venv/bin/python -m pip install -q -r harness/requirements.txt
           sudo .venv/bin/python -m playwright install-deps chromium > /dev/null
           .venv/bin/python -m playwright install chromium > /dev/null
+          # the seats run with HOME=/home/vscode: give them the browser installed under this user's cache
+          mkdir -p /home/vscode/.cache && ln -sfn "$HOME/.cache/ms-playwright" /home/vscode/.cache/ms-playwright
 
       - name: Versions
         env:
