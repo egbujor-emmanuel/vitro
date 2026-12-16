@@ -47,3 +47,5 @@
 46 resume coordinator
 47 logs coordinator
 48 repo
+49 update
+50 seats
