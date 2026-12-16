@@ -152,3 +152,4 @@
 151 acts coordinator
 152 models coordinator
 153 sessions coordinator
+154 logs coordinator
