@@ -15,10 +15,12 @@ IDLE_SECONDS=${IDLE_SECONDS:-300}
 room_interrupt() { timeout 60 band runtime interrupt --as "$OWNER/$1" --host-session "default-$ROOM" > /dev/null 2>&1 \
   || timeout 60 band runtime interrupt --as "$OWNER/$1" > /dev/null 2>&1; }
 to_epoch() { local t=${1%%Z*}; date -u -d "${t%.*}Z" +%s 2>/dev/null; }
-inroom=""
+inroom=""; busy=""
 for s in $SEATS; do
   log=$(timeout 30 band logs --as "$OWNER/$s" 2>/dev/null)
   grep -q " in $ROOM" <<< "$log" && inroom="$inroom $s"
+  lastown=$(echo "$log" | grep -E "(local thought preview|activity tool_call|activity turn_|room message .* in $ROOM)" | tail -1)
+  ownat=$(to_epoch "${lastown%% *}"); [ -n "$ownat" ] && [ $(( now - ownat )) -lt "${PROGRESS_SECONDS:-600}" ] && busy="$busy $s"
   # Idle guard: a message reached the seat in this room, and for IDLE_SECONDS the seat has done
   # nothing of its own (no thought, tool call, post or turn). Wake it once per such message.
   inb=$(echo "$log" | grep -E " inbound .* in $ROOM" | grep -v "from $OWNER/watchdog" | tail -1)
@@ -106,11 +108,15 @@ moves=$(echo "$texts" \
 if [ -n "$moves" ]; then
   tm=$(to_epoch "${moves%% *}")
   lastwake=$(grep "^progress " "$DONE" | tail -1 | cut -d' ' -f2); lastwake=${lastwake:-0}
-  if [ -n "$tm" ] && [ $(( now - tm )) -ge "$PROGRESS_SECONDS" ] && [ $(( now - lastwake )) -ge "$PROGRESS_SECONDS" ]; then
+  if [ -n "$tm" ] && [ $(( now - tm )) -ge "$PROGRESS_SECONDS" ] && [ $(( now - lastwake )) -ge "$PROGRESS_SECONDS" ] \
+     && [ -n "$(for t in ${inroom:-coordinator}; do case " $busy " in *" $t "*) ;; *) echo x;; esac; done)" ]; then
     # Wake every seat working in this room: the seat that owes the next move is often one that
     # missed a request (on 2026-12-16 builder-2 and the verifier each sat on gate requests that
     # mentioned them). An idle seat declines in seconds; the coordinator is always included.
-    targets="coordinator"; [ -n "$inroom" ] && targets=$(echo $inroom)
+    # Seats that acted in the last PROGRESS_SECONDS are working: leave them be, since every wake
+    # is one more call into a shared, congested model queue.
+    targets=""; for t in ${inroom:-coordinator}; do case " $busy " in *" $t "*) ;; *) targets="$targets $t";; esac; done
+    targets=$(echo $targets)
     echo "progress $now" >> "$DONE"
     mentions=""; for t in $targets; do mentions="$mentions@$OWNER/$t "; done
     text="${mentions}RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
