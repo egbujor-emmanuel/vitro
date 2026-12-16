@@ -63,6 +63,10 @@ while read -r id cmd seat _; do
       timeout 60 curl -s https://integrate.api.nvidia.com/v1/models -H "Authorization: Bearer ${NVIDIA_API_KEY:-}" \
         | python3 -c "import json,sys; print('\n'.join(sorted(m['id'] for m in json.load(sys.stdin).get('data',[]))))" 2>&1 \
         | grep -iE "kimi|minimax|deepseek|qwen|glm|llama-4|nemotron|gpt-oss|mistral|devstral|codestral" | head -70 ;;
+    acts)
+      # what one seat has been doing in the room: its latest tool calls and thoughts, newest first
+      seat_ok "$seat" || continue
+      timeout 60 band room messages "$ROOM" 2>/dev/null | grep "^20" | grep " $seat (Agent)" | grep -viE "key|token|secret|credential|bearer" | head -14 | cut -c1-260 ;;
     diag)
       # optional third field: another room id (e.g. the previous stage's room) instead of the live one
       r=$ROOM; case "${seat:-}" in [0-9a-f]*-*-*-*-*) r=$seat ;; esac
