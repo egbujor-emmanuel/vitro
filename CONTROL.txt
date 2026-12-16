@@ -77,3 +77,4 @@
 76 repo
 77 resume coordinator
 78 update
+79 logs coordinator
