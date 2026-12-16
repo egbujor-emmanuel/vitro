@@ -70,6 +70,9 @@ while read -r id cmd seat arg _; do
       # daemon log lines with one word (e.g. reaper, pid, stopped); secret-looking lines dropped
       case "$seat" in [A-Za-z_]*) ;; *) echo "dlog needs a word"; continue ;; esac
       grep -i -- "$seat" "$OPS/jamd.log" 2>/dev/null | grep -viE "key|token|secret|credential|bearer|auth" | tail -30 | cut -c1-260 ;;
+    pids)
+      # process ids and names only (no arguments), lowest first: which pids the runner itself holds
+      ps -eo pid,etime,comm --sort=pid | awk 'NR==1 || $3 ~ /Runner|bash|jamd|band|opencode|claude|node|python|sleep|timeout/' | head -60 ;;
     bhelp)
       # help for any band subcommand, e.g. "bhelp room messages"
       timeout 30 band ${seat:-} ${arg:-} -h 2>&1 | head -40 ;;
