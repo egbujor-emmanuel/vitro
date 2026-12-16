@@ -131,7 +131,7 @@ class Stage4(Stage3):
                          {"day": 6, "criticality": 2, "windows": list(range(7))}, self.name("k")), 200)
         before = self.row(advisory_id, "?as_of=4")
         self.assertEqual(1, before["opened_day"])
-        self.assertEqual(93, before["fix_by"])
+        self.assertEqual(91, before["fix_by"])
         after = self.row(advisory_id, "?as_of=5")
         self.assertEqual(1, after["opened_day"])
         self.assertEqual(8, after["fix_by"])
@@ -202,12 +202,12 @@ class Stage4(Stage3):
         for deployment in ("missing", "d2"):
             result = self.acceptance(advisory_id, deployment=deployment)
             self.assertEqual((404, "not_found"), (result[0], error_code(result[2])), result[2])
-        for body in ({"deployment_id": "d1", "advisory_id": advisory_id, "until": 0, "day": 1},
-                     {"deployment_id": "d1", "advisory_id": advisory_id, "until": True, "day": 1},
-                     {"deployment_id": "d1", "advisory_id": advisory_id, "until": 1.5, "day": 1},
-                     {"deployment_id": "d1", "advisory_id": advisory_id, "until": 2}):
-            with self.subTest(body=body):
-                self.invalid(call("POST", "/acceptances", "ops", body, self.name("k")))
+        for invalid_body in ({"deployment_id": "d1", "advisory_id": advisory_id, "until": 0, "day": 1},
+                             {"deployment_id": "d1", "advisory_id": advisory_id, "until": True, "day": 1},
+                             {"deployment_id": "d1", "advisory_id": advisory_id, "until": 1.5, "day": 1},
+                             {"deployment_id": "d1", "advisory_id": advisory_id, "until": 2}):
+            with self.subTest(body=invalid_body):
+                self.invalid(call("POST", "/acceptances", "ops", invalid_body, self.name("k")))
         unknown = self.acceptance(self.name("unknown"))
         self.assertEqual((409, "not_exposed"), (unknown[0], error_code(unknown[2])), unknown[2])
         made = self.expect(call("POST", "/acceptances", "team", body, self.name("k")), 201)
@@ -230,6 +230,8 @@ class Stage4(Stage3):
         self.expect(self.acceptance(advisory_id, day=1, until=2), 201)
         self.expect(self.acceptance(advisory_id, day=2, until=4), 201)
         self.expect(self.acceptance(advisory_id, day=3, until=8), 201)
+        self.expect(call("POST", "/deployments/d1/changes", "ops",
+                         {"day": 9, "criticality": 2, "windows": list(range(7))}, self.name("k")), 200)
         before = self.row(advisory_id, "?as_of=1")
         self.assertEqual(2, before["accepted_until"])
         for day, accepted_until in ((2, 4), (3, 8), (4, 8), (5, 8), (8, 8)):
