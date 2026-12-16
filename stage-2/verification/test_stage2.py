@@ -12,11 +12,13 @@ import urllib.request
 import uuid
 
 BASE = os.environ.get("EXPOSURE_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
-TOKENS = {r: os.environ.get("EXPOSURE_" + r.upper() + "_TOKEN", r) for r in ("feed", "ops", "team")}
+TOKENS = {r: os.environ.get("EXPOSURE_" + r.upper() + "_TOKEN", r) for r in ("feed", "scanner", "ops", "team")}
 ECOS = ("plain", "wren", "heron", "crane")
 
 
 def call(method, path, role=None, body=None, key=None, token=None):
+    if method == "POST" and key is None and (role or token) and path != "/_test/import":
+        key = "auto-" + uuid.uuid4().hex
     headers = {"Accept": "application/json"}
     if role or token:
         headers["Authorization"] = "Bearer " + (token or TOKENS[role])
@@ -40,6 +42,8 @@ def call(method, path, role=None, body=None, key=None, token=None):
 
 
 def code(payload):
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        return payload["error"].get("code")
     return payload.get("error", payload.get("code", payload.get("detail"))) if isinstance(payload, dict) else payload
 
 
@@ -48,6 +52,15 @@ class C(unittest.TestCase):
 
     def setUp(self):
         self.ns = uuid.uuid4().hex[:12]
+        self._dep_count = 0
+        self.slots = 10
+        deployments = [{"deployment_id": f"d{i}", "team_id": "t1", "criticality": 1,
+                        "windows": list(range(7))} for i in range(24)]
+        self.status(call("POST", "/_test/reset", body={
+            "teams": [{"team_id": "t1", "token": TOKENS["team"]}],
+            "deployments": deployments,
+            "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"],
+            "ops_token": TOKENS["ops"]}), 204)
 
     def name(self, prefix="p"):
         return f"{prefix}-{self.ns}-{uuid.uuid4().hex[:5]}"
@@ -62,26 +75,30 @@ class C(unittest.TestCase):
 
     def release(self, eco, package, version, day=0):
         return self.status(call("POST", "/releases", "feed",
-                                {"ecosystem": eco, "package": package, "version": version, "day": day}), 201)
+                                {"ecosystem": eco, "package": package, "version": version, "day": day},
+                                self.name("k")), 201)
 
     def deployment(self, packages=(), slots=10):
-        dep = self.name("d")
-        self.status(call("POST", "/deployments", "team", {"deployment_id": dep, "packages": list(packages),
-                    "windows": [{"from": 0, "until": 100}], "slots": slots}), 201)
+        dep = f"d{self._dep_count}"
+        self._dep_count += 1
+        self.slots = slots
         return dep
 
     def scan(self, dep, packages, day=0):
-        return self.status(call("POST", f"/deployments/{dep}/scan", "team", {"day": day, "packages": packages}), 200)
+        return self.status(call("POST", f"/deployments/{dep}/scans", "scanner",
+                                {"day": day, "packages": packages}, self.name("k")), 200)
 
     def advisory(self, eco, package, introduced, fixed, **extra):
         aid = self.name("a")
         body = {"advisory_id": aid, "ecosystem": eco, "package": package, "day": 0,
                 "ranges": [{"introduced": introduced, "fixed": fixed}], **extra}
-        self.status(call("POST", "/advisories", "feed", body), 201)
+        self.status(call("POST", "/advisories", "feed", body, self.name("k")), 201)
         return aid
 
-    def plan(self, day=1):
-        payload = self.status(call("POST", "/plans", "ops", {"day": day}), 200)
+    def plan(self, day=1, slots=None):
+        payload = self.status(call("POST", "/plans", "ops",
+                                   {"day": day, "slots": self.slots if slots is None else slots},
+                                   self.name("k")), 200)
         return payload.get("plan", payload)["upgrades"]
 
     def fixture(self, eco, old, new, slots=10):
@@ -124,7 +141,7 @@ class Ecosystem(C):
 
     def test_l1_scan_advisory_and_filter_validation(self):
         dep = self.deployment()
-        self.invalid(call("POST", f"/deployments/{dep}/scan", "team", {"day": 0,
+        self.invalid(call("POST", f"/deployments/{dep}/scans", "scanner", {"day": 0,
                     "packages": [{"ecosystem": "bad", "package": "p", "version": "1.2.3"}]}))
         self.invalid(call("POST", "/advisories", "feed", {"advisory_id": self.name("a"), "ecosystem": "bad",
                     "package": "p", "day": 0, "ranges": [{"introduced": "1.0.0", "fixed": "2.0.0"}]}))
@@ -138,12 +155,12 @@ class Ecosystem(C):
         self.assertTrue(any(r["deployment_id"] == d1 and r["advisory_id"] == a1 for r in rows))
         self.assertFalse(any(r["deployment_id"] == d2 for r in rows))
         self.assertTrue(all(r["ecosystem"] == "heron" for r in rows))
-        dep = self.name("ordered")
+        dep = self.deployment()
         packages = [{"ecosystem": e, "package": p, "version": "1.0"} for e, p in
                     (("wren", "a"), ("crane", "z"), ("crane", "a"), ("heron", "a"))]
         packages[0]["version"] = "1.0.0"
-        made = self.status(call("POST", "/deployments", "team", {"deployment_id": dep, "packages": packages,
-                           "windows": [{"from": 0, "until": 100}], "slots": 5}), 201)
+        self.scan(dep, packages)
+        made = self.status(call("GET", f"/deployments/{dep}", "ops"), 200)
         self.assertEqual([("crane", "a"), ("crane", "z"), ("heron", "a"), ("wren", "a")],
                          [(p["ecosystem"], p["package"]) for p in made["deployment"]["packages"]])
 
@@ -185,7 +202,7 @@ class Versions(C):
         made = self.scan(dep, [{"ecosystem": "heron", "package": "p", "version": "1!2.0"}])
         self.assertEqual("1!2.0", made.get("deployment", made)["packages"][0]["version"])
         for eco, bad in (("heron", "1.2.3.4.5.6"), ("wren", "1.2.3-01"), ("crane", "a1"), ("plain", "1.2")):
-            self.invalid(call("POST", f"/deployments/{dep}/scan", "team", {"day": 0,
+            self.invalid(call("POST", f"/deployments/{dep}/scans", "scanner", {"day": 0,
                          "packages": [{"ecosystem": eco, "package": "p", "version": bad}]}))
         for eco, low, high in (("heron", "1.0", "2.0"), ("wren", "1.0.0-rc.1", "1.0.0"), ("crane", "1.0~rc1", "1.0")):
             self.advisory(eco, self.name(), low, high)
@@ -333,13 +350,13 @@ class Freezes(C):
 
 class Import(C):
     def test_l12_stage1_document_plain_quarter_and_replay(self):
-        exported = self.status(call("POST", "/_test/export", "ops", {}), 200)
+        exported = self.status(call("GET", "/_test/export"), 200)
         document = exported.get("export", exported)
         self.assertIsInstance(document, dict)
         quarter = document.get("quarter")
         imported = self.status(call("POST", "/_test/import", "ops", document), 200)
         self.assertEqual(imported, self.status(call("POST", "/_test/import", "ops", document), 200))
-        after = self.status(call("POST", "/_test/export", "ops", {}), 200).get("export", {})
+        after = self.status(call("GET", "/_test/export"), 200).get("export", {})
         if quarter is not None:
             self.assertEqual(quarter, after.get("quarter"))
         for release in after.get("releases", []):
