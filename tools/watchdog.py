@@ -11,7 +11,8 @@ band. This watchdog runs on the factory machine with no model behind it:
 3. After a backoff it posts one fixed message, from its own `watchdog` identity,
    mentioning that seat: RESUME_TEXT below. The text carries no task content.
 
-Every wake is appended to the wake log. A seat is woken at most MAX_WAKES times.
+Every wake is appended to the wake log. A seat is never abandoned: after the backoff list runs
+out it is woken every BACKOFF_SECONDS[-1] seconds until a turn ends cleanly.
 
 Usage: python3 tools/watchdog.py <room-id> <owner> <wake-log> [seat ...]
 """
@@ -27,8 +28,10 @@ from datetime import datetime, timezone
 DAEMON_LOG = "/tmp/jamd.log"
 POLL_SECONDS = 20
 MATCH_WINDOW_SECONDS = 3.0
-BACKOFF_SECONDS = (60, 120, 240) + (300,) * 9  # rate limits cost long turns many retries
-MAX_WAKES = len(BACKOFF_SECONDS)
+# Short first waits: most provider refusals (queue full, overloaded, one 429) clear within
+# seconds, and every minute a seat waits is a minute the stage stands still.
+BACKOFF_SECONDS = (20, 45, 90, 180) + (300,) * 8
+MAX_WAKES = len(BACKOFF_SECONDS)  # shown in the wake log; the cap no longer stops wakes
 WAKE_SPACING_SECONDS = 20
 RESUME_TEXT = (
     "RESUME (automatic, from the factory watchdog): your previous turn ended because the "
@@ -105,7 +108,7 @@ def main(room: str, owner: str, wake_log: str, seats: list[str]) -> None:
     handled: set[float] = set(rejections(room))
     # Consecutive failures per seat: a turn that ends cleanly resets the count, so a long
     # stage with an occasional rate limit never runs out of wakes; a seat that fails
-    # MAX_WAKES times in a row is left alone.
+    # MAX_WAKES times in a row keeps being woken at the longest backoff.
     streak: dict[str, int] = {seat: 0 for seat in seats}
     # Time of each seat's latest provider failure: only a clean turn after it counts as recovery.
     last_failure: dict[str, float] = {seat: time.time() for seat in seats}
@@ -127,8 +130,9 @@ def main(room: str, owner: str, wake_log: str, seats: list[str]) -> None:
                 continue  # turn end not logged yet; look again next poll
             handled.add(at)
             last_failure[seat] = max(last_failure[seat], at)
-            if streak[seat] < MAX_WAKES and all(s != seat for _, s in due):
-                due.append((time.time() + BACKOFF_SECONDS[streak[seat]], seat))
+            if all(s != seat for _, s in due):
+                wait = BACKOFF_SECONDS[min(streak[seat], len(BACKOFF_SECONDS) - 1)]
+                due.append((time.time() + wait, seat))
                 streak[seat] += 1
         now = time.time()
         for when, seat in sorted(d for d in due if d[0] <= now):

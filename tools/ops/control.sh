@@ -30,6 +30,9 @@ while read -r id cmd seat _; do
     seats)
       (cd "$here/../.." && timeout 600 bash tools/seats.sh /workspaces 2>&1 | grep -E "^[a-z0-9-]+: ")
       bash "$here/thread_models.sh" ;;
+    restart-watchdog)
+      # snap.sh (run by the next tick) starts a fresh watchdog from the current checkout
+      pkill -f "tools/watchdog.py" && echo "watchdog stopped; the next tick restarts it" || echo "no watchdog was running" ;;
     diag)
       for s in $SEATS; do
         echo "-- $s"; timeout 30 band logs --as "$OWNER/$s" 2>/dev/null | grep "${ROOM:-none}" | tail -3 | cut -c1-250
