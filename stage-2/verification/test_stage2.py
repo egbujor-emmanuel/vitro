@@ -1,6 +1,7 @@
 """Independent Stage 2 suite; stdlib API tests plus Playwright browser checks.
 Run: EXPOSURE_BASE_URL=http://127.0.0.1:8080 python3 verification/test_stage2.py -v
 """
+import copy
 import html.parser
 import json
 import os
@@ -14,6 +15,24 @@ import uuid
 BASE = os.environ.get("EXPOSURE_BASE_URL", "http://127.0.0.1:8080").rstrip("/")
 TOKENS = {r: os.environ.get("EXPOSURE_" + r.upper() + "_TOKEN", r) for r in ("feed", "scanner", "ops", "team")}
 ECOS = ("plain", "wren", "heron", "crane")
+STAGE1_EXPORT = {
+    "fmt": "exposure-stage1-v1",
+    "highest_day": 0,
+    "feed_token": "feed",
+    "scanner_token": "scanner",
+    "ops_token": "ops",
+    "teams": {},
+    "deployments": {},
+    "releases": {},
+    "advisories": {},
+    "plans": {},
+    "exposures": [],
+    "used_tokens": {"feed": True, "scanner": True, "ops": True},
+    "idempotency": {},
+    "applied_seq": 0,
+    "pkgIndex": {},
+    "exportHash": "36056abc39cd66055391700ccd410d611ec936159c26ee6464e947cb70a9cba3"
+}
 
 
 def call(method, path, role=None, body=None, key=None, token=None):
@@ -392,6 +411,16 @@ class Freezes(C):
 
 
 class Import(C):
+    def test_l12_stage1_stale_hash_rejected_without_state_change(self):
+        before = self.status(call("GET", "/_test/export"), 200)
+        document = copy.deepcopy(STAGE1_EXPORT)
+        document["ops_token"] = "attacker-ops"
+        self.invalid(call("POST", "/_test/import", body=document))
+        after = self.status(call("GET", "/_test/export"), 200)
+        self.assertEqual(before, after)
+        self.assertEqual(200, call("GET", "/summary", "ops")[0])
+        self.assertEqual(401, call("GET", "/summary", token="attacker-ops")[0])
+
     def test_l12_stage1_document_plain_quarter_and_replay(self):
         exported = self.status(call("GET", "/_test/export"), 200)
         document = exported.get("export", exported)
