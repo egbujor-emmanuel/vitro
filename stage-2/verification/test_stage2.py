@@ -116,7 +116,7 @@ class C(unittest.TestCase):
         for version in candidates:
             self.release(eco, package, version)
         self.scan(dep, [{"ecosystem": eco, "package": package, "version": old}])
-        self.advisory(eco, package, old, candidates[-1])
+        self.advisory(eco, package, old, expected)
         got = [u for u in self.plan() if u["deployment_id"] == dep]
         self.assertEqual(1, len(got), got)
         self.assertEqual((eco, package, expected), (got[0]["ecosystem"], got[0]["package"], got[0]["version"]))
