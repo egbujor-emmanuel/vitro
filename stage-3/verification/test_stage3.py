@@ -53,7 +53,7 @@ class Stage3(unittest.TestCase):
         self.ns = uuid.uuid4().hex[:12]
         self.deployments = []
         self.plan_day = 0
-        self.status(call("POST", "/_test/reset", body={
+        self.expect(call("POST", "/_test/reset", body={
             "teams": [{"team_id": "t1", "token": TOKENS["team"]}],
             "deployments": [{"deployment_id": "d1", "team_id": "t1", "criticality": 2, "windows": list(range(7))}],
             "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"], "ops_token": TOKENS["ops"]}), 204)
