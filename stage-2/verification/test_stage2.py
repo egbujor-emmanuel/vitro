@@ -412,14 +412,20 @@ class Freezes(C):
 
 class Import(C):
     def test_l12_malformed_stage1_document_rejected_without_state_change(self):
-        before = self.status(call("GET", "/_test/export"), 200)
-        document = {"fmt": "exposure-stage1-v1", "teams": {"t1": "attacker-team"},
-                    "ops_token": "attacker-ops"}
-        self.invalid(call("POST", "/_test/import", body=document))
-        after = self.status(call("GET", "/_test/export"), 200)
-        self.assertEqual(before, after)
-        self.assertEqual(200, call("GET", "/summary", "ops")[0])
-        self.assertEqual(401, call("GET", "/summary", token="attacker-ops")[0])
+        documents = [
+            {"fmt": "exposure-stage1-v1", "highest_day": 0, "feed_token": "af",
+             "scanner_token": "as", "ops_token": "attacker-ops", "teams": {"t1": "at"},
+             "deployments": {}, "releases": {}, "advisories": {}, "plans": {}, "exposures": []},
+            {key: value for key, value in copy.deepcopy(STAGE1_EXPORT).items() if key != "exportHash"}
+        ]
+        for document in documents:
+            with self.subTest(keys=sorted(document)):
+                before = self.status(call("GET", "/_test/export"), 200)
+                self.invalid(call("POST", "/_test/import", body=document))
+                after = self.status(call("GET", "/_test/export"), 200)
+                self.assertEqual(before, after)
+                self.assertEqual(200, call("GET", "/summary", "ops")[0])
+                self.assertEqual(401, call("GET", "/summary", token="attacker-ops")[0])
 
     def test_l12_stage1_stale_hash_rejected_without_state_change(self):
         before = self.status(call("GET", "/_test/export"), 200)
