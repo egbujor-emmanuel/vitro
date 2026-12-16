@@ -44,3 +44,5 @@
 43 repo
 44 logs verifier
 45 repo
+46 resume coordinator
+47 logs coordinator
