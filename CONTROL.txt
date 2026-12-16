@@ -195,3 +195,7 @@
 194 window gate 21:1
 195 window auditor 21:1
 196 update
+197 bhelp room messages
+198 window builder-2 21:1
+199 window verifier 21:1
+200 window gate 21:1
