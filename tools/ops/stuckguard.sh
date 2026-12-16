@@ -15,8 +15,10 @@ IDLE_SECONDS=${IDLE_SECONDS:-300}
 room_interrupt() { timeout 60 band runtime interrupt --as "$OWNER/$1" --host-session "default-$ROOM" > /dev/null 2>&1 \
   || timeout 60 band runtime interrupt --as "$OWNER/$1" > /dev/null 2>&1; }
 to_epoch() { local t=${1%%Z*}; date -u -d "${t%.*}Z" +%s 2>/dev/null; }
+inroom=""
 for s in $SEATS; do
   log=$(timeout 30 band logs --as "$OWNER/$s" 2>/dev/null)
+  echo "$log" | grep -q " in $ROOM" && inroom="$inroom $s"
   # Idle guard: a message reached the seat in this room, and for IDLE_SECONDS the seat has done
   # nothing of its own (no thought, tool call, post or turn). Wake it once per such message.
   inb=$(echo "$log" | grep -E " inbound .* in $ROOM" | grep -v "from $OWNER/watchdog" | tail -1)
@@ -48,7 +50,7 @@ done
 # Loop guard: a seat whose last LOOP_REPEATS thoughts in this room are word-for-word the same is
 # going round in circles (on 2026-12-16 the coordinator repeated one thought 5 times over 18 min).
 # Interrupt it and post the fixed RESUME, at most once per run of repeats.
-LOOP_REPEATS=${LOOP_REPEATS:-4}
+LOOP_REPEATS=${LOOP_REPEATS:-3}
 allmsgs=$(timeout 60 band room messages "$ROOM" 2>/dev/null | grep "^20")
 for s in $SEATS; do
   th=$(echo "$allmsgs" | grep -F "[thought] $s (Agent): " | sort | tail -"$LOOP_REPEATS")
@@ -68,7 +70,7 @@ for s in $SEATS; do
 done
 # Progress guard: no stage-moving post (suite, candidate, ruling, verdict, report) for
 # PROGRESS_SECONDS while the stage is open, so wake the coordinator, whose mandate is to rule on
-# disputes (PROTOCOL P1). At most once per PROGRESS_SECONDS; fixed RESUME text only.
+# disputes (PROTOCOL P1), then every seat in the room if the stall continues. At most once per PROGRESS_SECONDS; fixed RESUME text only.
 PROGRESS_SECONDS=${PROGRESS_SECONDS:-600}
 moves=$(timeout 60 band room messages "$ROOM" --type text 2>/dev/null | grep "^20" \
   | grep -E "\(Agent\): (@\[\[[^]]*\]\] )*(SUITE SEALED|SUITE AMENDED|CANDIDATE|RULING|RESULTS|ACCEPTED|REJECTED|FINAL REPORT|GATE INCOMPLETE)" | sort | tail -1)
@@ -76,11 +78,17 @@ if [ -n "$moves" ]; then
   tm=$(to_epoch "${moves%% *}")
   lastwake=$(grep "^progress " "$DONE" | tail -1 | cut -d' ' -f2); lastwake=${lastwake:-0}
   if [ -n "$tm" ] && [ $(( now - tm )) -ge "$PROGRESS_SECONDS" ] && [ $(( now - lastwake )) -ge "$PROGRESS_SECONDS" ]; then
+    # First wake of a stall goes to the coordinator. If the stall outlives that wake, a seat
+    # that owes the next move missed it (on 2026-12-16 builder-2 and the verifier both sat on a
+    # REJECTED that mentioned them), so wake every seat working in this room.
+    prior=$(awk -v t="$tm" '$1=="progress" && $2>t' "$DONE" | wc -l)
+    targets="coordinator"; [ "$prior" -ge 1 ] && [ -n "$inroom" ] && targets=$(echo $inroom)
     echo "progress $now" >> "$DONE"
-    text="@$OWNER/coordinator RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
+    mentions=""; for t in $targets; do mentions="$mentions@$OWNER/$t "; done
+    text="${mentions}RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
     out=$(timeout 60 band send "$ROOM" "$text" --as "$OWNER/watchdog" 2>&1 | tr '\n' ' ' | cut -c1-120)
-    echo "$(date -u +%FT%TZ) progress-guard coordinator: no stage-moving post for $(( (now - tm) / 60 )) min, woken; $out" >> "$WAKES"
-    echo "progress-guard: coordinator woken after $(( (now - tm) / 60 )) min without a stage-moving post"
+    echo "$(date -u +%FT%TZ) progress-guard $targets: no stage-moving post for $(( (now - tm) / 60 )) min, woken; $out" >> "$WAKES"
+    echo "progress-guard: $targets woken after $(( (now - tm) / 60 )) min without a stage-moving post"
   fi
 fi
 exit 0
