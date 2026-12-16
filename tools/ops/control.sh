@@ -25,8 +25,11 @@ while read -r id cmd seat _; do
     interrupt)
       seat_ok "$seat" || continue
       timeout 60 band runtime interrupt --as "$OWNER/$seat" 2>&1 | tail -3 ;;
+    update)
+      git -C "$here/../.." pull -q --ff-only origin main 2>&1 | tail -2; git -C "$here/../.." log --oneline -1 ;;
     seats)
-      (cd "$here/../.." && timeout 600 bash tools/seats.sh /workspaces 2>&1 | grep -E "^[a-z0-9-]+: ") ;;
+      (cd "$here/../.." && timeout 600 bash tools/seats.sh /workspaces 2>&1 | grep -E "^[a-z0-9-]+: ")
+      bash "$here/thread_models.sh" ;;
     diag)
       for s in $SEATS; do
         echo "-- $s"; timeout 30 band logs --as "$OWNER/$s" 2>/dev/null | grep "${ROOM:-none}" | tail -3 | cut -c1-250
