@@ -31,7 +31,8 @@ while read -r id cmd seat _; do
       timeout 300 band runtime compact --as "$OWNER/$seat" --host-session "default-$ROOM" 2>&1 | tail -3
       echo "$(date -u +%FT%TZ) control-compact $seat" >> "$WAKES" ;;
     sessions)
-      timeout 60 band sessions 2>&1 | grep -v -iE "token|secret|key" | head -40 ;;
+      timeout 60 band sessions ${seat:+--as "$OWNER/$seat"} 2>&1 | grep -v -iE "token|secret|key" | head -40
+      timeout 30 band sessions -h 2>&1 | head -20 ;;
     guardlog)
       ls -l --time-style=+%T "$OPS/stuckguard.out" "$OPS/stuckguard.lock" 2>&1 | awk '{print $6, $5, $7}'
       tail -8 "$OPS/stuckguard.out" 2>/dev/null; tail -4 "$OPS/stuckguard.done" 2>/dev/null ;;
