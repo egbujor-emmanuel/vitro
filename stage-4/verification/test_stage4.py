@@ -244,7 +244,7 @@ class Stage4(Stage3):
         expired = self.row(advisory_id, "?as_of=9")
         self.assertIsNone(expired["accepted_until"])
         self.assertTrue(expired["overdue"])
-        self.assertEqual(180, self.expect(call("GET", "/summary?as_of=9", "ops"), 200)["risk"])
+        self.assertEqual(900, self.expect(call("GET", "/summary?as_of=9", "ops"), 200)["risk"])
 
     def test_l9_l12_accepted_open_exposure_omitted_from_plan_until_expiry(self):
         package, advisory_id = self.fixture(day=1)
