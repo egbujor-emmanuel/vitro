@@ -42,6 +42,27 @@ for s in $SEATS; do
   echo "$(date -u +%FT%TZ) stuck-guard $s: tool call open $((age / 60)) min, interrupted; $out" >> "$WAKES"
   echo "stuck-guard: $s interrupted after $((age / 60)) min in one tool call"
 done
+# Loop guard: a seat whose last LOOP_REPEATS thoughts in this room are word-for-word the same is
+# going round in circles (on 2026-12-16 the coordinator repeated one thought 5 times over 18 min).
+# Interrupt it and post the fixed RESUME, at most once per run of repeats.
+LOOP_REPEATS=${LOOP_REPEATS:-4}
+allmsgs=$(timeout 60 band room messages "$ROOM" 2>/dev/null | grep "^20")
+for s in $SEATS; do
+  th=$(echo "$allmsgs" | grep -F "[thought] $s (Agent): " | sort | tail -"$LOOP_REPEATS")
+  [ "$(echo "$th" | grep -c .)" -ge "$LOOP_REPEATS" ] || continue
+  [ "$(echo "$th" | sed 's/^[^ ]* //' | sort -u | wc -l)" -eq 1 ] || continue
+  first=$(to_epoch "$(echo "$th" | head -1 | cut -d' ' -f1)"); newest=$(to_epoch "$(echo "$th" | tail -1 | cut -d' ' -f1)")
+  [ -n "$first" ] && [ -n "$newest" ] || continue
+  [ $(( now - newest )) -le 900 ] || continue
+  lastloop=$(grep "^loop $s " "$DONE" | tail -1 | cut -d' ' -f3); lastloop=${lastloop:-0}
+  [ "$first" -gt "$lastloop" ] || continue
+  echo "loop $s $now" >> "$DONE"
+  timeout 60 band runtime interrupt --as "$OWNER/$s" > /dev/null 2>&1
+  text="@$OWNER/$s RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
+  out=$(timeout 60 band send "$ROOM" "$text" --as "$OWNER/watchdog" 2>&1 | tr '\n' ' ' | cut -c1-120)
+  echo "$(date -u +%FT%TZ) loop-guard $s: same thought $LOOP_REPEATS times in a row, interrupted; $out" >> "$WAKES"
+  echo "loop-guard: $s interrupted after repeating one thought $LOOP_REPEATS times"
+done
 # Progress guard: no stage-moving post (suite, candidate, ruling, verdict, report) for
 # PROGRESS_SECONDS while the stage is open, so wake the coordinator, whose mandate is to rule on
 # disputes (PROTOCOL P1). At most once per PROGRESS_SECONDS; fixed RESUME text only.
