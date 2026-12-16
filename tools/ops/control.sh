@@ -43,6 +43,13 @@ while read -r id cmd seat _; do
         echo "-- band $sub"; timeout 30 band $sub -h 2>&1 | sed -n '/^Commands:/,/^$/p' | cut -c1-150
       done
       [ -n "${seat:-}" ] && { echo "-- runtime status $seat"; timeout 30 band runtime -h 2>&1 | head -12 | cut -c1-200; } ;;
+    qtimeout)
+      # Close any question nobody answers within 120 s: an unanswered question otherwise holds a
+      # seat's turn open forever (builder-2, 2026-12-16 07:56 to 09:21). Runtime setting only.
+      timeout 30 band runtime question-timeout -h 2>&1 | sed -n '/^Usage/,/^$/p;/^Arguments/,/^$/p' | cut -c1-160
+      for s in $SEATS; do
+        echo "$s: $(timeout 30 band runtime question-timeout --as "$OWNER/$s" 120 2>&1 | tr '\n' ' ' | cut -c1-160)"
+      done ;;
     diag)
       # optional third field: another room id (e.g. the previous stage's room) instead of the live one
       r=$ROOM; case "${seat:-}" in [0-9a-f]*-*-*-*-*) r=$seat ;; esac
