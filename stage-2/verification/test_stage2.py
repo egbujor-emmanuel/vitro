@@ -96,10 +96,10 @@ class C(unittest.TestCase):
         self.status(call("POST", "/advisories", "feed", body, self.name("k")), 201)
         return aid
 
-    def plan(self, day=1, slots=None):
+    def plan(self, day=0, slots=None):
         payload = self.status(call("POST", "/plans", "ops",
                                    {"day": day, "slots": self.slots if slots is None else slots},
-                                   self.name("k")), 200)
+                                   self.name("k")), 201)
         return payload.get("plan", payload)["upgrades"]
 
     def fixture(self, eco, old, new, slots=10):
@@ -160,6 +160,8 @@ class Ecosystem(C):
         packages = [{"ecosystem": e, "package": p, "version": "1.0"} for e, p in
                     (("wren", "a"), ("crane", "z"), ("crane", "a"), ("heron", "a"))]
         packages[0]["version"] = "1.0.0"
+        for item in packages:
+            self.release(item["ecosystem"], item["package"], item["version"])
         self.scan(dep, packages)
         made = self.status(call("GET", f"/deployments/{dep}", "ops"), 200)
         self.assertEqual([("crane", "a"), ("crane", "z"), ("heron", "a"), ("wren", "a")],
@@ -278,6 +280,7 @@ class Yanks(C):
 class Plans(C):
     def test_l7_shared_nonplain_slots_plain_individual(self):
         for eco, released, equivalent in (("heron", "2.0", "2.0.0"), ("crane", "2.0", "2.0-0")):
+            self.setUp()
             package = self.name()
             self.release(eco, package, "1.0")
             self.release(eco, package, released)
@@ -287,6 +290,7 @@ class Plans(C):
             self.advisory(eco, package, "1.0", equivalent)
             got = [u for u in self.plan() if u["deployment_id"] in deps]
             self.assertEqual(set(deps), {u["deployment_id"] for u in got})
+        self.setUp()
         package = self.name()
         self.release("plain", package, "1.0.0")
         self.release("plain", package, "2.0.0")
@@ -309,6 +313,23 @@ class Plans(C):
         upgrades = self.plan()
         self.assertFalse(any(u["deployment_id"] == blocked for u in upgrades))
         self.assertTrue(any(u["deployment_id"] == ok and u["version"] == "2.0" for u in upgrades))
+
+    def test_l18_slot_cap_reuses_already_selected_closing_release(self):
+        d1, d2 = self.deployment(slots=1), self.deployment(slots=1)
+        package = self.name("libz")
+        for version in ("1.0", "1.6", "1.8", "2.0"):
+            self.release("heron", package, version)
+        aid = self.name("a")
+        self.status(call("POST", "/advisories", "feed", {"advisory_id": aid,
+            "ecosystem": "heron", "package": package, "day": 0,
+            "ranges": [{"introduced": None, "fixed": "1.5"},
+                       {"introduced": "1.7", "fixed": "2.0"}],
+            "severity": 95, "likelihood": 100}, self.name("k")), 201)
+        self.scan(d1, [{"ecosystem": "heron", "package": package, "version": "1.8"}])
+        self.scan(d2, [{"ecosystem": "heron", "package": package, "version": "1.0"}])
+        got = [u for u in self.plan(day=0, slots=1) if u["deployment_id"] in (d1, d2)]
+        self.assertEqual({(d1, "2.0"), (d2, "2.0")},
+                         {(u["deployment_id"], u["version"]) for u in got}, got)
 
     def test_l19_plain_regression_flow(self):
         package, dep, aid = self.fixture("plain", "1.0.0", "2.0.0")
