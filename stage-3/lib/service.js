@@ -392,7 +392,7 @@ function findClosingBundle(state, dep, exp, current, slots) {
       if (!target) return;
       const tv = parseVersion(target.version, adv.ecosystem);
       if (adv.ranges.some(r => inRangeParsed(r, tv, adv.ecosystem))) return;
-      if (!compatibleUpgrades(state, dep, selected)) return;
+      if (!compatibleUpgrades(state, dep, current.concat(selected))) return;
       const all = current.concat(selected);
       if (planSlotKeys(all).size > slots) return;
       if (!best || selected.length < best.length) best = selected.slice();
