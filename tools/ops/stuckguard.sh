@@ -18,7 +18,7 @@ to_epoch() { local t=${1%%Z*}; date -u -d "${t%.*}Z" +%s 2>/dev/null; }
 inroom=""
 for s in $SEATS; do
   log=$(timeout 30 band logs --as "$OWNER/$s" 2>/dev/null)
-  echo "$log" | grep -q " in $ROOM" && inroom="$inroom $s"
+  grep -q " in $ROOM" <<< "$log" && inroom="$inroom $s"
   # Idle guard: a message reached the seat in this room, and for IDLE_SECONDS the seat has done
   # nothing of its own (no thought, tool call, post or turn). Wake it once per such message.
   inb=$(echo "$log" | grep -E " inbound .* in $ROOM" | grep -v "from $OWNER/watchdog" | tail -1)
