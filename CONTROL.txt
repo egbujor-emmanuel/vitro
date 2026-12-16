@@ -8,3 +8,7 @@
 7 restart-watchdog
 8 update
 9 diag
+10 resume builder-2
+11 resume verifier
+12 resume coordinator
+13 restart-watchdog
