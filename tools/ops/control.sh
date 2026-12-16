@@ -38,11 +38,11 @@ while read -r id cmd seat _; do
       seat_ok "$seat" || continue
       timeout 60 band logs --as "$OWNER/$seat" 2>/dev/null | grep -v "remote activity changed" | grep -viE "key|token|secret|credential|bearer|auth" | tail -25 | cut -c1-220 ;;
     help)
-      # the band CLI's own help for the runtime commands (no secrets in help text)
-      for sub in "runtime" "runtime interrupt" "agent" "sessions"; do
-        echo "-- band $sub --help"; timeout 30 band $sub --help 2>&1 | head -40 | cut -c1-160
+      # the band CLI's command lists only (no secrets in help text)
+      for sub in "runtime" "agent" "chat" "room"; do
+        echo "-- band $sub"; timeout 30 band $sub -h 2>&1 | sed -n '/^Commands:/,/^$/p' | cut -c1-150
       done
-      echo "-- band sessions (this seat)"; [ -n "${seat:-}" ] && timeout 30 band sessions --all 2>&1 | grep -i "$seat" | head -5 | cut -c1-200 ;;
+      [ -n "${seat:-}" ] && { echo "-- runtime status $seat"; timeout 30 band runtime status --as "$OWNER/$seat" 2>&1 | head -12 | cut -c1-200; } ;;
     diag)
       # optional third field: another room id (e.g. the previous stage's room) instead of the live one
       r=$ROOM; case "${seat:-}" in [0-9a-f]*-*-*-*-*) r=$seat ;; esac
