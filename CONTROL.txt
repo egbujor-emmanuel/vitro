@@ -13,3 +13,4 @@
 12 resume coordinator
 13 restart-watchdog
 14 update
+15 diag
