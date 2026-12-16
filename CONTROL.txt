@@ -42,3 +42,5 @@
 41 repo
 42 update
 43 repo
+44 logs verifier
+45 repo
