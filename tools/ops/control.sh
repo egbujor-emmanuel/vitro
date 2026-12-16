@@ -74,6 +74,9 @@ while read -r id cmd seat _; do
         [ -d "$src" ] && { ln -sfn "$src" /home/vscode/.cache/ms-playwright; echo "linked $src"; break; }
       done
       ls /home/vscode/.cache/ms-playwright/ 2>&1 | head -5 ;;
+    nvbench)
+      timeout 900 python3 "$here/nvbench.py" moonshotai/kimi-k3.1-pro minimaxai/minimax-m3.1-flash \
+        z-ai/glm-5.3-flash nvidia/nemotron-3-ultra-550b-a55b qwen/qwen4-35b-a3b nvidia/nemotron-3.5-lightning-30b-a3b 2>&1 ;;
     diag)
       # optional third field: another room id (e.g. the previous stage's room) instead of the live one
       r=$ROOM; case "${seat:-}" in [0-9a-f]*-*-*-*-*) r=$seat ;; esac
