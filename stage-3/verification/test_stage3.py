@@ -206,6 +206,38 @@ class Stage3(unittest.TestCase):
         self.assertEqual({(api, "2.0.0"), (worker, "2.0.0"), (lib, "1.1.0")},
                          {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"})
 
+    def test_l4_later_bundle_must_hold_with_earlier_plan_upgrade(self):
+        client = self.name("client")
+        library = self.name("library")
+        self.release(library, "1.0.0")
+        self.release(library, "2.0.0")
+        self.release(client, "1.0.0")
+        self.release(client, "2.0.0", requires=[{"package": library,
+            "range": {"introduced": "1.0.0", "fixed": "2.0.0"}}])
+        self.scan("d1", [{"package": client, "version": "1.0.0"},
+                         {"package": library, "version": "1.0.0"}], 0)
+        self.advisory(client, "1.0.0", "2.0.0", day=0, advisory_id=self.name("a-client"))
+        self.advisory(library, "1.0.0", "2.0.0", day=0, advisory_id=self.name("a-library"))
+        upgrades = self.plan(day=1, slots=10)
+        self.assertEqual({(client, "2.0.0")},
+                         {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"})
+
+    def test_l4_earlier_bundle_must_hold_with_later_plan_upgrade(self):
+        client = self.name("client")
+        library = self.name("library")
+        self.release(library, "1.0.0")
+        self.release(library, "2.0.0")
+        self.release(client, "1.0.0")
+        self.release(client, "2.0.0", requires=[{"package": library,
+            "range": {"introduced": "1.0.0", "fixed": "2.0.0"}}])
+        self.scan("d1", [{"package": client, "version": "1.0.0"},
+                         {"package": library, "version": "1.0.0"}], 0)
+        self.advisory(library, "1.0.0", "2.0.0", day=0, advisory_id=self.name("a-library"))
+        self.advisory(client, "1.0.0", "2.0.0", day=0, advisory_id=self.name("a-client"))
+        upgrades = self.plan(day=1, slots=10)
+        self.assertEqual({(library, "2.0.0")},
+                         {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"})
+
     def test_l4_upgrade_incompatible_with_other_running_requirement_is_not_selected(self):
         api = self.name("api")
         lib = self.name("lib")
