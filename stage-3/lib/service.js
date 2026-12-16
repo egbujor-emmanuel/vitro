@@ -359,8 +359,10 @@ function findClosingBundle(state, dep, exp, current, slots) {
   const adv = state.advisories[exp.advisory_id];
   const running = dep.packages.find(p => p.ecosystem === adv.ecosystem && p.package === adv.package);
   if (!running) return null;
+  const planned = current.filter(u => u.deployment_id === dep.deployment_id);
   const choices = [];
   for (const p of dep.packages) {
+    if (planned.some(u => u.ecosystem === p.ecosystem && u.package === p.package)) continue;
     const releases = state.releases[p.ecosystem] && state.releases[p.ecosystem][p.package];
     if (!releases) continue;
     const pv = parseVersion(p.version, p.ecosystem);
@@ -393,7 +395,7 @@ function findClosingBundle(state, dep, exp, current, slots) {
       if (!target) return;
       const tv = parseVersion(target.version, adv.ecosystem);
       if (adv.ranges.some(r => inRangeParsed(r, tv, adv.ecosystem))) return;
-      if (!compatibleUpgrades(state, dep, current.concat(selected))) return;
+      if (!compatibleUpgrades(state, dep, planned.concat(selected))) return;
       const all = current.concat(selected);
       if (planSlotKeys(all).size > slots) return;
       if (!best || selected.length < best.length) best = selected.slice();
