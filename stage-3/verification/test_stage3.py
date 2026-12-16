@@ -216,8 +216,8 @@ class Stage3(unittest.TestCase):
             "range": {"introduced": "1.0.0", "fixed": "2.0.0"}}])
         self.scan("d1", [{"package": client, "version": "1.0.0"},
                          {"package": library, "version": "1.0.0"}], 0)
-        self.advisory(client, "1.0.0", "2.0.0", day=0, advisory_id=self.name("a-client"))
-        self.advisory(library, "1.0.0", "2.0.0", day=0, advisory_id=self.name("a-library"))
+        self.advisory(client, "1.0.0", "2.0.0", day=0, advisory_id=f"a1-{self.ns}")
+        self.advisory(library, "1.0.0", "2.0.0", day=0, advisory_id=f"a2-{self.ns}")
         upgrades = self.plan(day=1, slots=10)
         self.assertEqual({(client, "2.0.0")},
                          {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"})
@@ -232,8 +232,8 @@ class Stage3(unittest.TestCase):
             "range": {"introduced": "1.0.0", "fixed": "2.0.0"}}])
         self.scan("d1", [{"package": client, "version": "1.0.0"},
                          {"package": library, "version": "1.0.0"}], 0)
-        self.advisory(library, "1.0.0", "2.0.0", day=0, advisory_id=self.name("a-library"))
-        self.advisory(client, "1.0.0", "2.0.0", day=0, advisory_id=self.name("a-client"))
+        self.advisory(library, "1.0.0", "2.0.0", day=0, advisory_id=f"a1-{self.ns}")
+        self.advisory(client, "1.0.0", "2.0.0", day=0, advisory_id=f"a2-{self.ns}")
         upgrades = self.plan(day=1, slots=10)
         self.assertEqual({(library, "2.0.0")},
                          {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"})
