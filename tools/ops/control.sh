@@ -113,9 +113,7 @@ while read -r id cmd seat arg _; do
       # one seat's room activity (commands it ran, posts) in one ten-minute window, e.g. "21:1"
       seat_ok "$seat" || continue
       case "$arg" in [0-2][0-9]:[0-5]) ;; *) echo "window needs HH:M, e.g. 21:1"; continue ;; esac
-      { timeout 90 band room messages "$ROOM" --limit 1500 2>/dev/null || timeout 60 band room messages "$ROOM" 2>/dev/null; } \
-        | grep "^20[0-9-]*T$arg" | grep " $seat (Agent)" \
-        | grep -E "\[(tool_result|text|error)\]" | grep -viE "key|token|secret|credential|bearer" | head -40 | cut -c1-240 ;;
+      timeout 600 python3 "$here/window.py" "$ROOM" "$seat" "$arg" 2>&1 | head -60 | cut -c1-280 ;;
     acts)
       # what one seat has been doing in the room: its latest tool calls and thoughts, newest first
       seat_ok "$seat" || continue
