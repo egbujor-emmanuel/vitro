@@ -5,7 +5,11 @@ import copy
 import html.parser
 import json
 import os
+import pathlib
 import re
+import socket
+import subprocess
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -35,7 +39,7 @@ STAGE1_EXPORT = {
 }
 
 
-def call(method, path, role=None, body=None, key=None, token=None):
+def call(method, path, role=None, body=None, key=None, token=None, base=None):
     if method == "POST" and key is None and (role or token) and path != "/_test/import":
         key = "auto-" + uuid.uuid4().hex
     headers = {"Accept": "application/json"}
@@ -47,7 +51,7 @@ def call(method, path, role=None, body=None, key=None, token=None):
         headers["Content-Type"] = "application/json"
     if key:
         headers["Idempotency-Key"] = key
-    req = urllib.request.Request(BASE + path, data=data, headers=headers, method=method)
+    req = urllib.request.Request((base or BASE) + path, data=data, headers=headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=10) as response:
             status, hdrs, raw = response.status, dict(response.headers), response.read()
@@ -68,6 +72,29 @@ def code(payload):
 
 class C(unittest.TestCase):
     maxDiff = None
+
+    def start_stage1(self):
+        repo = pathlib.Path(__file__).resolve().parents[2]
+        data_dir = repo / ".scratch" / "verifier" / ("a3-stage1-" + uuid.uuid4().hex[:12])
+        data_dir.mkdir(parents=True, exist_ok=True)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        base = f"http://127.0.0.1:{port}"
+        env = dict(os.environ, PORT=str(port), DATA_DIR=str(data_dir))
+        process = subprocess.Popen(["node", str(repo / "stage-1" / "server.js")], env=env,
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                with urllib.request.urlopen(base + "/health", timeout=1) as response:
+                    if response.status == 200:
+                        return base, process
+            except (OSError, urllib.error.URLError):
+                time.sleep(0.05)
+        process.terminate()
+        process.wait(timeout=5)
+        self.fail("stage-1 service did not become healthy")
 
     def setUp(self):
         self.ns = uuid.uuid4().hex[:12]
@@ -411,6 +438,37 @@ class Freezes(C):
 
 
 class Import(C):
+    def test_l12_genuine_stage1_multi_advisory_import_preserves_state(self):
+        stage1_base, process = self.start_stage1()
+        try:
+            self.assertEqual(204, call("POST", "/_test/reset", body={
+                "teams": [{"team_id": "t1", "token": TOKENS["team"]}], "deployments": [],
+                "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"],
+                "ops_token": TOKENS["ops"]}, base=stage1_base)[0])
+            for version in ("1.0.0", "2.0.0"):
+                self.assertEqual(201, call("POST", "/releases", "feed", {
+                    "package": "p", "version": version, "day": 0},
+                    self.name("k"), base=stage1_base)[0])
+            for advisory_id, package in (("Z9", "p"), ("A1", "p"), ("B2", "q")):
+                self.assertEqual(201, call("POST", "/advisories", "feed", {
+                    "advisory_id": advisory_id, "package": package,
+                    "ranges": [{"introduced": "1.0.0", "fixed": "2.0.0"}],
+                    "severity": 50, "likelihood": 100, "day": 0},
+                    self.name("k"), base=stage1_base)[0])
+            document = self.status(call("GET", "/_test/export", base=stage1_base), 200)
+            self.assertEqual(["Z9", "A1"], document["pkgIndex"]["p"])
+            self.assertEqual(["B2"], document["pkgIndex"]["q"])
+            stage1_exposures = self.status(call("GET", "/exposures", "ops", base=stage1_base), 200)
+            stage1_summary = self.status(call("GET", "/summary", "ops", base=stage1_base), 200)
+            self.assertEqual(204, call("POST", "/_test/import", body=document)[0])
+            self.assertEqual(stage1_exposures, self.status(call("GET", "/exposures", "ops"), 200))
+            self.assertEqual(stage1_summary, self.status(call("GET", "/summary", "ops"), 200))
+            for advisory_id in ("Z9", "A1", "B2"):
+                self.status(call("GET", f"/advisories/{advisory_id}", "ops"), 200)
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
     def test_l12_malformed_stage1_document_rejected_without_state_change(self):
         documents = [
             {"fmt": "exposure-stage1-v1", "highest_day": 0, "feed_token": "af",
