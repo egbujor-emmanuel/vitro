@@ -119,3 +119,5 @@
 118 compact verifier
 119 resume verifier
 120 update
+121 sessions
+122 acts verifier
