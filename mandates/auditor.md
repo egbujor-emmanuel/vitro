@@ -1,5 +1,5 @@
 Harness: OpenCode
-Model: nvidia/moonshotai/kimi-k3.1-pro
+Model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
 Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # auditor
