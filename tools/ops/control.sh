@@ -58,6 +58,11 @@ while read -r id cmd seat _; do
     models)
       seat_ok "$seat" || continue
       timeout 60 band runtime models --as "$OWNER/$seat" 2>&1 | head -60 | cut -c1-150 ;;
+    nvmodels)
+      # model ids the NVIDIA free tier serves (ids only; the key never leaves the request header)
+      timeout 60 curl -s https://integrate.api.nvidia.com/v1/models -H "Authorization: Bearer ${NVIDIA_API_KEY:-}" \
+        | python3 -c "import json,sys; print('\n'.join(sorted(m['id'] for m in json.load(sys.stdin).get('data',[]))))" 2>&1 \
+        | grep -iE "kimi|minimax|deepseek|qwen|glm|llama-4|nemotron|gpt-oss|mistral|devstral|codestral" | head -70 ;;
     diag)
       # optional third field: another room id (e.g. the previous stage's room) instead of the live one
       r=$ROOM; case "${seat:-}" in [0-9a-f]*-*-*-*-*) r=$seat ;; esac
