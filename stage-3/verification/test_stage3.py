@@ -328,11 +328,9 @@ class Stage3(unittest.TestCase):
         for package in (first, second):
             self.release(package, "1.0.0", day=2)
             self.release(package, "2.0.0", day=2)
-            self.scan("d1", [{"package": package, "version": "1.0.0"}], 2)
             self.advisory(package, "1.0.0", "2.0.0", day=2)
-        rows = self.exposures("?as_of=2&limit=1")
-        self.assertEqual(1, len(rows))
-        self.assertTrue(rows[0]["has_more"] if isinstance(rows[0], dict) and "has_more" in rows[0] else True)
+        self.scan("d1", [{"package": first, "version": "1.0.0"},
+                         {"package": second, "version": "1.0.0"}], 2)
         payload = self.expect(call("GET", "/exposures?as_of=2&limit=1", "ops"), 200)
         self.assertEqual(1, len(payload["exposures"]))
         self.assertTrue(payload["has_more"])
@@ -362,7 +360,9 @@ class Stage3(unittest.TestCase):
             self.fail("stage-2 service did not become healthy")
         try:
             self.expect(call("POST", "/_test/reset", body={
-                "teams": [{"team_id": "t1", "token": TOKENS["team"]}], "deployments": [],
+                "teams": [{"team_id": "t1", "token": TOKENS["team"]}],
+                "deployments": [{"deployment_id": "d1", "team_id": "t1", "criticality": 2,
+                                 "windows": list(range(7))}],
                 "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"], "ops_token": TOKENS["ops"]}, base=base), 204)
             replay_key = self.name("replay")
             replay_body = {"ecosystem": "heron", "package": "lib", "version": "1.0", "day": 0}
