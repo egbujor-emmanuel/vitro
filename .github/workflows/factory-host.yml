@@ -148,6 +148,10 @@ jobs:
               echo "--- room $ROOM (newest first, watchdog wakes hidden)"
               band room messages "$ROOM" --type text 2>/dev/null | grep "^20" | grep -v "watchdog (Agent)" | head -25 | cut -c1-700
               echo "--- provider errors, last 100"; band room messages "$ROOM" --type error 2>/dev/null | grep -c "^20"
+              echo "--- seat processes"; ps -eo etime,args | grep -E "opencode acp|claude --print|acp_noop" | grep -v grep | cut -c1-120
+              echo "--- autopilot.log"; tail -15 "$OPS/autopilot.log" | cut -c1-300
+              echo "--- daemon log (no secrets: lines with key/token/credential dropped)"
+              tail -40 "$OPS/jamd.log" | grep -viE "key|token|secret|credential|bearer|auth" | tail -20 | cut -c1-300
             ) > /tmp/status/STATUS.txt 2>&1
             git -C /tmp/status add STATUS.txt && git -C /tmp/status commit -qm status --amend --allow-empty 2>/dev/null \
               || git -C /tmp/status commit -qm status
