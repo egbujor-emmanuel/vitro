@@ -53,6 +53,7 @@ class C(unittest.TestCase):
     def setUp(self):
         self.ns = uuid.uuid4().hex[:12]
         self._dep_count = 0
+        self._plan_day = 0
         self.slots = 10
         deployments = [{"deployment_id": f"d{i}", "team_id": "t1", "criticality": 1,
                         "windows": list(range(7))} for i in range(24)]
@@ -111,14 +112,15 @@ class C(unittest.TestCase):
         return package, dep, aid
 
     def oldest(self, eco, old, candidates, expected):
-        self.setUp()
+        self._plan_day += 1
+        day = self._plan_day
         package, dep = self.name(), self.deployment()
-        self.release(eco, package, old)
+        self.release(eco, package, old, day)
         for version in candidates:
-            self.release(eco, package, version)
-        self.scan(dep, [{"ecosystem": eco, "package": package, "version": old}])
-        self.advisory(eco, package, old, expected)
-        got = [u for u in self.plan() if u["deployment_id"] == dep]
+            self.release(eco, package, version, day)
+        self.scan(dep, [{"ecosystem": eco, "package": package, "version": old}], day)
+        self.advisory(eco, package, old, expected, day=day)
+        got = [u for u in self.plan(day) if u["deployment_id"] == dep]
         self.assertEqual(1, len(got), got)
         self.assertEqual((eco, package, expected), (got[0]["ecosystem"], got[0]["package"], got[0]["version"]))
 
@@ -224,9 +226,9 @@ class Versions(C):
         self.oldest("wren", "1.0.0-alpha", ["1.0.0-1", "1.0.0"], "1.0.0-1")
         self.oldest("wren", "1.0.0-rc.1", ["1.0.0-rc.2", "1.0.0"], "1.0.0-rc.2")
         package = self.name()
-        self.release("wren", package, "1.0.0+one")
+        self.release("wren", package, "1.0.0+one", self._plan_day)
         got = self.status(call("POST", "/yanks", "feed", {"ecosystem": "wren", "package": package,
-                              "version": "1.0.0+two", "day": 0}, self.name("k")), 200)
+                              "version": "1.0.0+two", "day": self._plan_day}, self.name("k")), 200)
         self.assertEqual("1.0.0+one", got["yank"]["version"])
 
     def test_l5_heron_grammar_epoch_padding_suffix(self):
