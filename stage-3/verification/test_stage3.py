@@ -297,6 +297,39 @@ class Stage3(unittest.TestCase):
         upgrades = self.plan(day=1, slots=10)
         self.assertEqual([], [item for item in upgrades if item["deployment_id"] == "d1"])
 
+    def test_l4_own_requirement_against_stationary_dependency_holds(self):
+        client = self.name("client")
+        library = self.name("library")
+        self.release(client, "1.0.0")
+        self.release(client, "2.0.0", requires=[{"package": library,
+            "range": {"introduced": "2.0.0", "fixed": None}}])
+        self.release(client, "3.0.0")
+        self.release(library, "1.0.0")
+        self.release(library, "2.0.0")
+        self.scan("d1", [{"package": client, "version": "1.0.0"},
+                         {"package": library, "version": "1.0.0"}], 0)
+        self.advisory(client, "1.0.0", "2.0.0", day=0)
+        upgrades = self.plan(day=1, slots=10)
+        selected = {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"}
+        self.assertIn(selected, [{(client, "3.0.0")}, {(client, "2.0.0"), (library, "2.0.0")}])
+
+    def test_l4_same_vulnerable_package_is_upgraded_on_every_deployment(self):
+        package = self.name("package")
+        self.expect(call("POST", "/_test/reset", body={
+            "teams": [{"team_id": "t1", "token": TOKENS["team"]}],
+            "deployments": [
+                {"deployment_id": "d1", "team_id": "t1", "criticality": 2, "windows": list(range(7))},
+                {"deployment_id": "d2", "team_id": "t1", "criticality": 2, "windows": list(range(7))}],
+            "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"], "ops_token": TOKENS["ops"]}), 204)
+        self.release(package, "1.0.0")
+        self.release(package, "2.0.0")
+        for deployment in ("d1", "d2"):
+            self.scan(deployment, [{"package": package, "version": "1.0.0"}], 0)
+        self.advisory(package, "1.0.0", "2.0.0", day=0)
+        upgrades = self.plan(day=1, slots=10)
+        self.assertEqual({("d1", package, "2.0.0"), ("d2", package, "2.0.0")},
+                         {(item["deployment_id"], item["package"], item["version"]) for item in upgrades})
+
     def test_l4_upgrade_incompatible_with_other_running_requirement_is_not_selected(self):
         api = self.name("api")
         lib = self.name("lib")
