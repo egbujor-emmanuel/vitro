@@ -91,7 +91,8 @@ class C(unittest.TestCase):
     def advisory(self, eco, package, introduced, fixed, **extra):
         aid = self.name("a")
         body = {"advisory_id": aid, "ecosystem": eco, "package": package, "day": 0,
-                "ranges": [{"introduced": introduced, "fixed": fixed}], **extra}
+                "ranges": [{"introduced": introduced, "fixed": fixed}],
+                "severity": 50, "likelihood": 100, **extra}
         self.status(call("POST", "/advisories", "feed", body, self.name("k")), 201)
         return aid
 
@@ -199,6 +200,7 @@ class Versions(C):
 
     def test_l2_scan_and_range_ecosystem_syntax(self):
         dep = self.deployment()
+        self.release("heron", "p", "1!2.0")
         made = self.scan(dep, [{"ecosystem": "heron", "package": "p", "version": "1!2.0"}])
         self.assertEqual("1!2.0", made.get("deployment", made)["packages"][0]["version"])
         for eco, bad in (("heron", "1.2.3.4.5.6"), ("wren", "1.2.3-01"), ("crane", "a1"), ("plain", "1.2")):
@@ -242,7 +244,7 @@ class Yanks(C):
     def test_l8_semantic_release_original_text_conflicts(self):
         for eco, released, requested in (("heron", "2.0", "2.0.0"), ("wren", "1.4.0+one", "1.4.0+two"), ("crane", "1.2", "1.2-0")):
             package = self.name()
-            self.release(eco, package, released)
+            self.release(eco, package, released, day=9)
             got = self.status(call("POST", "/yanks", "feed", {"ecosystem": eco, "package": package,
                                   "version": requested, "day": 9}, self.name("k")), 200)
             self.assertEqual({"ecosystem": eco, "package": package, "version": released, "day": 9}, got["yank"])
@@ -250,7 +252,7 @@ class Yanks(C):
                                                     "version": released, "day": 10}, self.name("k"))
             self.assertEqual((409, "already_yanked"), (again[0], code(again[2])))
         unknown = call("POST", "/yanks", "feed", {"ecosystem": "heron", "package": self.name(),
-                                                  "version": "9.9", "day": 1}, self.name("k"))
+                                                  "version": "9.9", "day": 9}, self.name("k"))
         self.assertEqual((409, "unknown_release"), (unknown[0], code(unknown[2])))
 
     def test_l8_auth_validation_idempotency(self):
@@ -354,9 +356,9 @@ class Import(C):
         document = exported.get("export", exported)
         self.assertIsInstance(document, dict)
         quarter = document.get("quarter")
-        imported = self.status(call("POST", "/_test/import", "ops", document), 200)
-        self.assertEqual(imported, self.status(call("POST", "/_test/import", "ops", document), 200))
-        after = self.status(call("GET", "/_test/export"), 200).get("export", {})
+        imported = self.status(call("POST", "/_test/import", "ops", document), 204)
+        self.assertEqual(imported, self.status(call("POST", "/_test/import", "ops", document), 204))
+        after = self.status(call("GET", "/_test/export"), 200)
         if quarter is not None:
             self.assertEqual(quarter, after.get("quarter"))
         for release in after.get("releases", []):
