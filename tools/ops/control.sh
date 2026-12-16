@@ -33,6 +33,10 @@ while read -r id cmd seat _; do
     restart-watchdog)
       # snap.sh (run by the next tick) starts a fresh watchdog from the current checkout
       pkill -f "tools/watchdog.py" && echo "watchdog stopped; the next tick restarts it" || echo "no watchdog was running" ;;
+    logs)
+      # one seat's own recent log, without other seats' activity notices
+      seat_ok "$seat" || continue
+      timeout 60 band logs --as "$OWNER/$seat" 2>/dev/null | grep -v "remote activity changed" | grep -viE "key|token|secret|credential|bearer|auth" | tail -25 | cut -c1-220 ;;
     diag)
       # optional third field: another room id (e.g. the previous stage's room) instead of the live one
       r=$ROOM; case "${seat:-}" in [0-9a-f]*-*-*-*-*) r=$seat ;; esac
