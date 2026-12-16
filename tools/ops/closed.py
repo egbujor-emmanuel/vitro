@@ -1,5 +1,5 @@
 """Exit 0 (and print CLOSED) when the live stage's room holds the gate's ACCEPTED and then the
-coordinator's FINAL REPORT; exit 1 otherwise.
+coordinator's STAGE CLOSED (PROTOCOL P2, the per-stage close) or FINAL REPORT; exit 1 otherwise.
 
 Reads `band room messages <room>` (as the account owner). A message counts only by its sender and
 its first words after any leading mentions, so a seat that merely mentions "FINAL REPORT" or
@@ -51,7 +51,8 @@ def closed(found: list[tuple[str, str, str, str]]) -> bool:
     accepted_at = [t for t, kind, who, body in found
                    if kind == "text" and who == "gate" and opening(body).startswith("ACCEPTED")]
     final_at = [t for t, kind, who, body in found
-                if kind == "text" and who == "coordinator" and opening(body).startswith("FINAL REPORT")]
+                if kind == "text" and who == "coordinator"
+                and opening(body).startswith(("STAGE CLOSED", "FINAL REPORT"))]
     return bool(accepted_at and final_at and max(final_at) > min(accepted_at))
 
 
