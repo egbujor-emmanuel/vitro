@@ -68,7 +68,7 @@ for s in $SEATS; do
   echo "$(date -u +%FT%TZ) loop-guard $s: same thought $LOOP_REPEATS times in a row, interrupted; $out" >> "$WAKES"
   echo "loop-guard: $s interrupted after repeating one thought $LOOP_REPEATS times"
 done
-# Wedge guard: a seat whose last WEDGE_CALLS tool calls in this room are all no_reply within
+# Wedge guard: a seat whose last WEDGE_CALLS tool calls in this room are one argument-less tool within
 # 5 min is spinning on its inbox (on 2026-12-16 the coordinator did this for 45 min after the
 # gate's ACCEPTED, and interrupts did not stop it). Stop its runtime for this room, start a fresh
 # conversation for that session (the room keeps its history), and post the fixed RESUME.
@@ -76,7 +76,9 @@ WEDGE_CALLS=${WEDGE_CALLS:-10}
 for s in $inroom; do
   calls=$(echo "$allmsgs" | grep -F "[tool_call] $s (Agent): " | sort | tail -"$WEDGE_CALLS")
   [ "$(echo "$calls" | grep -c .)" -ge "$WEDGE_CALLS" ] || continue
-  [ "$(echo "$calls" | grep -c '"name":"jam-runtime_jam_no_reply"')" -eq "$WEDGE_CALLS" ] || continue
+  # the same tool, called with no arguments, every time (no_reply, ProgressRead, ...)
+  [ "$(echo "$calls" | grep -c '{"args":{},"name":')" -eq "$WEDGE_CALLS" ] || continue
+  [ "$(echo "$calls" | grep -oE '"name":"[^"]+"' | sort -u | wc -l)" -eq 1 ] || continue
   first=$(to_epoch "$(echo "$calls" | head -1 | cut -d' ' -f1)"); newest=$(to_epoch "$(echo "$calls" | tail -1 | cut -d' ' -f1)")
   [ -n "$first" ] && [ -n "$newest" ] && [ $(( newest - first )) -le 300 ] && [ $(( now - newest )) -le 300 ] || continue
   lastw=$(grep "^wedge $s " "$DONE" | tail -1 | cut -d' ' -f3); lastw=${lastw:-0}
@@ -88,7 +90,7 @@ for s in $inroom; do
   [ -n "$rs" ] && timeout 240 band runtime new-conversation --as "$OWNER/$s" --runtime-session "$rs" --confirm-new-conversation > /dev/null 2>&1
   text="@$OWNER/$s RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
   out=$(timeout 60 band send "$ROOM" "$text" --as "$OWNER/watchdog" 2>&1 | tr '\n' ' ' | cut -c1-120)
-  echo "$(date -u +%FT%TZ) wedge-guard $s: $WEDGE_CALLS no_reply calls in a row, runtime $pid stopped, fresh conversation; $out" >> "$WAKES"
+  echo "$(date -u +%FT%TZ) wedge-guard $s: $WEDGE_CALLS identical argument-less tool calls in a row, runtime $pid stopped, fresh conversation; $out" >> "$WAKES"
   echo "wedge-guard: $s reset"
 done
 # Progress guard: no stage-moving post (suite, candidate, ruling, verdict, report) for

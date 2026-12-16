@@ -54,6 +54,13 @@ while read -r id cmd seat _; do
       echo "stopped pid $pid"; echo "$(date -u +%FT%TZ) control-killrt $seat (pid $pid)" >> "$WAKES" ;;
     threadmodels)
       bash "$here/thread_models.sh" 2>&1 | tail -10 ;;
+    setmodel)
+      seat_ok "$seat" || continue
+      m=$(sed -nE 's/^Model: *(.+)$/\1/p' "$here/../../mandates/$seat.md" | head -1)
+      echo "mandate model: $m"
+      timeout 60 band runtime settings --as "$OWNER/$seat" --host-session "default-$ROOM" --model "$m" 2>&1 | tail -4
+      timeout 60 band runtime settings --as "$OWNER/$seat" --model "$m" 2>&1 | tail -2
+      echo "$(date -u +%FT%TZ) control-setmodel $seat $m" >> "$WAKES" ;;
     guardlog)
       ls -l --time-style=+%T "$OPS/stuckguard.out" "$OPS/stuckguard.lock" 2>&1 | awk '{print $6, $5, $7}'
       tail -8 "$OPS/stuckguard.out" 2>/dev/null; tail -4 "$OPS/stuckguard.done" 2>/dev/null ;;
