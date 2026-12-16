@@ -17,4 +17,5 @@ if ! ps -eo args | awk '$1=="bash" && $2 ~ /autopilot\.sh$/ {f=1} END {exit !f}'
     echo "restart RESUME queued for the coordinator"
   fi
 fi
+timeout 300 bash "$here/stuckguard.sh" 2>/dev/null
 echo "${state:-starting} | last seat activity $(timeout 60 bash "$here/snap.sh" 2>/dev/null | sed -n 's/^LASTACT //p')"
