@@ -34,7 +34,7 @@ jobs:
     env:
       CODESPACE: vitro-factory-pjxqq6wq566jh7vjj
       HOLD_SECONDS: "18000"
-      TICK_SECONDS: "300"
+      TICK_SECONDS: "120"
       CLAUDE_CODE_VERSION: 2.1.247
       OPENCODE_VERSION: 1.19.5
       BAND_DEB_BASE: https://downloads.band.ai/desktop/latest/linux
