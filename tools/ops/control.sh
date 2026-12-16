@@ -55,6 +55,9 @@ while read -r id cmd seat _; do
       git -C "$REPO" log --format='%h %ad %an: %s' --date=format:%H:%M -6 2>&1 | cut -c1-150
       echo "-- uncommitted"; git -C "$REPO" status --short 2>&1 | head -15
       echo "-- stage-3 files changed in the last 4 h (time size path)"; find "$REPO/stage-3" -type f -mmin -240 -not -path "*/node_modules/*" -not -path "*/.git/*" -not -name "*.pyc" -printf "%TH:%TM %s %P\n" 2>/dev/null | sort | tail -15 ;;
+    models)
+      seat_ok "$seat" || continue
+      timeout 60 band runtime models --as "$OWNER/$seat" 2>&1 | head -60 | cut -c1-150 ;;
     diag)
       # optional third field: another room id (e.g. the previous stage's room) instead of the live one
       r=$ROOM; case "${seat:-}" in [0-9a-f]*-*-*-*-*) r=$seat ;; esac
