@@ -5,6 +5,10 @@ name: factory-export
 
 on:
   workflow_dispatch:
+    inputs:
+      rooms:
+        description: "1 = also export the 4 judged rooms (daemon up, no seat runtime installed)"
+        default: "0"
 
 permissions:
   contents: read
@@ -13,7 +17,7 @@ permissions:
 jobs:
   export:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       KIT_REPO: https://github.com/band-ai/starfield-buildathon-2026
       BAND_DEB_BASE: https://downloads.band.ai/desktop/latest/linux
@@ -40,6 +44,7 @@ jobs:
       - name: Export
         env:
           HOME: /home/vscode
+          EXPORT_ROOMS: ${{ inputs.rooms }}
         run: bash tools/export/export.sh /tmp/export
       - uses: actions/upload-artifact@v4
         with:
