@@ -1,0 +1,7 @@
+{
+  "name": "exposure-stage3",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Exposure stage 3 service",
+  "main": "server.js"
+}

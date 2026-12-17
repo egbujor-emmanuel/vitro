@@ -1,0 +1,49 @@
+{
+  "days": 90,
+  "scenarios": [
+    {
+      "name": "single-package",
+      "slots": 4,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":3,"windows":[0,3],"packages":{"libz":"1.0.0"}}],
+      "releases": {"libz":["1.0.0","1.2.0"]},
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":"1.0.0","fixed":"1.2.0"}],"severity":75,"likelihood":120}]
+    },
+    {
+      "name": "narrow-high-wide-low",
+      "slots": 4,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":5,"windows":[0,1,2,3,4,5,6],"packages":{"libz":"1.0.0"}}],
+      "releases": {"libz":["1.0.0","1.1.0","1.4.0"]},
+      "advisories": [
+        {"advisory_id":"A-narrow","package":"libz","ranges":[{"introduced":"1.0.0","fixed":"1.1.0"}],"severity":100,"likelihood":1000,"exploited_day":0},
+        {"advisory_id":"A-wide","package":"libz","ranges":[{"introduced":"1.0.0","fixed":"1.4.0"}],"severity":30,"likelihood":100}
+      ]
+    },
+    {
+      "name": "two-deployments-tie",
+      "slots": 4,
+      "deployments": [
+        {"deployment_id":"d2","team_id":"t2","criticality":2,"windows":[0,2],"packages":{"libz":"1.0.0"}},
+        {"deployment_id":"d1","team_id":"t1","criticality":2,"windows":[0,3],"packages":{"libz":"1.0.0"}}
+      ],
+      "releases": {"libz":["1.0.0","2.0.0"]},
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":null,"fixed":"2.0.0"}],"severity":70,"likelihood":500}]
+    },
+    {
+      "name": "two-packages",
+      "slots": 3,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":4,"windows":[0,6],"packages":{"a":"1.0.0","b":"2.0.0"}}],
+      "releases": {"a":["1.0.0","1.1.0"],"b":["2.0.0","2.1.0"]},
+      "advisories": [
+        {"advisory_id":"A-a","package":"a","ranges":[{"introduced":"1.0.0","fixed":"1.1.0"}],"severity":95,"likelihood":100},
+        {"advisory_id":"A-b","package":"b","ranges":[{"introduced":"2.0.0","fixed":"2.1.0"}],"severity":40,"likelihood":900}
+      ]
+    },
+    {
+      "name": "multiple-ranges",
+      "slots": 2,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":1,"windows":[0,4],"packages":{"libz":"1.5.0"}}],
+      "releases": {"libz":["1.5.0","1.6.0","1.8.0"]},
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":"1.0.0","fixed":"1.6.0"},{"introduced":"1.7.0","fixed":"1.8.0"}],"severity":85,"likelihood":250}]
+    }
+  ]
+}
