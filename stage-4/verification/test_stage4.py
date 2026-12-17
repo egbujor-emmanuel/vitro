@@ -251,7 +251,7 @@ class Stage4(Stage3):
         _, advisory_id = self.fixture(day=1, severity=90)
         self.expect(self.acceptance(advisory_id, day=2, until=12), 201)
         self.expect(call("POST", "/deployments/d1/changes", "ops",
-                         {"day": 12, "criticality": 2, "windows": list(range(7))}, self.name("k")), 200)
+                         {"day": 13, "criticality": 2, "windows": list(range(7))}, self.name("k")), 200)
         accepted = self.row(advisory_id, "?as_of=10")
         self.assertEqual(8, accepted["fix_by"])
         self.assertEqual(12, accepted["accepted_until"])
