@@ -199,9 +199,10 @@ class Stage4(Stage3):
             self.assertEqual(403, call("POST", "/acceptances", role, body, self.name("k"))[0])
         hidden = call("POST", "/acceptances", token=self.other_token, body=body, key=self.name("k"))
         self.assertEqual((404, "not_found"), (hidden[0], error_code(hidden[2])), hidden[2])
-        for deployment in ("missing", "d2"):
-            result = self.acceptance(advisory_id, deployment=deployment)
-            self.assertEqual((404, "not_found"), (result[0], error_code(result[2])), result[2])
+        missing = self.acceptance(advisory_id, deployment="missing")
+        self.assertEqual((404, "not_found"), (missing[0], error_code(missing[2])), missing[2])
+        not_exposed = self.acceptance(advisory_id, deployment="d2")
+        self.assertEqual((409, "not_exposed"), (not_exposed[0], error_code(not_exposed[2])), not_exposed[2])
         for invalid_body in ({"deployment_id": "d1", "advisory_id": advisory_id, "until": 0, "day": 1},
                              {"deployment_id": "d1", "advisory_id": advisory_id, "until": True, "day": 1},
                              {"deployment_id": "d1", "advisory_id": advisory_id, "until": 1.5, "day": 1},
