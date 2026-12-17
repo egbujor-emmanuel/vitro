@@ -352,6 +352,24 @@ class Stage4(Stage3):
             process.terminate()
             process.wait(timeout=5)
 
+    def test_l1_l5_l6_late_scan_survives_later_release_replay(self):
+        package = self.name("p")
+        self.release(package, "1.0.0", day=10)
+        response = self.expect(call("POST", "/deployments/d1/scans", "scanner", {
+            "day": 5, "packages": [{"package": package, "version": "1.0.0"}]},
+            self.name("k")), 200)
+        self.assertEqual(1, len(response["packages"]))
+        self.assertEqual((package, "1.0.0"),
+                         (response["packages"][0]["package"], response["packages"][0]["version"]))
+        self.assertEqual(5, response["last_scan_day"])
+        current = self.expect(call("GET", "/deployments/d1", "ops"), 200)["deployment"]
+        historical = self.expect(call("GET", "/deployments/d1?as_of=5", "ops"), 200)["deployment"]
+        for deployment in (current, historical):
+            self.assertEqual(1, len(deployment["packages"]))
+            self.assertEqual((package, "1.0.0"),
+                (deployment["packages"][0]["package"], deployment["packages"][0]["version"]))
+            self.assertEqual(5, deployment["last_scan_day"])
+
     def test_l13_default_size_quarters_meet_request_limit(self):
         world_dir = os.environ.get("EXPOSURE_WORLD_DIR",
             "/workspaces/starfield-buildathon-2026/challenges/exposure/test")
