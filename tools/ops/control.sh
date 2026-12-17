@@ -135,6 +135,11 @@ while read -r id cmd seat arg rest; do
       seat_ok "$seat" || continue
       case "$arg" in [0-2][0-9]:[0-5]) ;; *) echo "window needs HH:M, e.g. 21:1"; continue ;; esac
       timeout 600 python3 "$here/window.py" "$ROOM" "$seat" "$arg" 2>&1 | head -60 | cut -c1-280 ;;
+    pushjudged)
+      # read-only for the run: copy the judged repository's main to the redo-judged branch, for checks run outside the band
+      a="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STATUS_TOKEN" | base64 -w0)"
+      git -C "$REPO" -c http.extraheader="$a" push -q -f "https://github.com/$GITHUB_REPOSITORY" main:refs/heads/redo-judged 2>&1 | grep -viE "token|auth|key" | tail -3
+      echo "redo-judged = $(git -C "$REPO" rev-parse --short main)" ;;
     redo)
       # redo the judged run from stage <seat> on commit <arg>, then optional seeds (tools/ops/redo.sh)
       # shellcheck disable=SC2086
