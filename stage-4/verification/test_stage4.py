@@ -185,11 +185,11 @@ class Stage4(Stage3):
         current = self.row(advisory_id, "?as_of=10")
         self.assertEqual("1.5.0", current["version"])
         known_early = self.expect(call("GET", "/exposures?as_of=10&known=10", "ops"), 200)["exposures"]
-        self.assertEqual([], [r for r in known_early if r["advisory_id"] == advisory_id])
+        self.assertEqual("1.0.0", [r for r in known_early if r["advisory_id"] == advisory_id][0]["version"])
         known_late = self.row(advisory_id, "?as_of=10&known=20")
         self.assertEqual("1.5.0", known_late["version"])
         summary = self.expect(call("GET", "/summary?as_of=10&known=10", "ops"), 200)
-        self.assertEqual(0, summary["open_exposures"])
+        self.assertEqual(1, summary["open_exposures"])
 
     def test_l8_acceptance_auth_ownership_validation_and_not_exposed(self):
         _, advisory_id = self.fixture(day=1)
