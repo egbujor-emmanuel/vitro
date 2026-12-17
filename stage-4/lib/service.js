@@ -3,7 +3,8 @@
 const crypto = require('crypto');
 const { parseVersion, cmpVersion, versionInRange, NAME_RE, ID_RE, validEcosystem, ecosystemOf } = require('./versions');
 
-const FMT = 'exposure-stage3-v1';
+const FMT = 'exposure-stage4-v1';
+const STAGE3_FMT = 'exposure-stage3-v1';
 const STAGE2_FMT = 'exposure-stage2-v1';
 
 function err(code, message) {
@@ -45,6 +46,7 @@ function freshState() {
     freezes: {},
     exposures: [],
     exposureIndex: {},  // deployment_id -> advisory_id -> exposure index in exposures array
+    acceptances: [],
     used_tokens: {},
     idempotency: {},
     applied_seq: 0,
@@ -52,7 +54,9 @@ function freshState() {
     releaseRequires: {},
     history: [],
     initial: null,
-    as_of_min: 0
+    as_of_min: 0,
+    known_min: 0,
+    scan_min: 0
   };
 }
 
@@ -75,9 +79,25 @@ function callerOf(state, token) {
   return null;
 }
 
-function weightOf(exp, dep, adv, d) {
+function fixByFor(exp, adv) {
+  return exp.opened_day + tier(adv.severity);
+}
+
+function acceptedUntil(state, exp, day) {
+  let until = null;
+  for (const a of state.acceptances || []) {
+    if (a.deployment_id === exp.deployment_id && a.advisory_id === exp.advisory_id &&
+        a.from <= day && day <= a.until && (until === null || a.until > until)) {
+      until = a.until;
+    }
+  }
+  return until;
+}
+
+function weightOf(state, exp, dep, adv, d) {
+  if (acceptedUntil(state, exp, d) !== null) return 0;
   const exploited = adv.exploited_day !== null && adv.exploited_day <= d;
-  const overdue = d > exp.fix_by;
+  const overdue = d > fixByFor(exp, adv);
   return dep.criticality * adv.severity * (exploited ? 10 : 1) * (overdue ? 5 : 1);
 }
 
@@ -86,6 +106,8 @@ function exposureView(state, exp, asOf) {
   const dep = state.deployments[exp.deployment_id];
   const day = asOf === undefined ? state.highest_day : asOf;
   const via = dep ? topLevelAndVia(state, dep).viaFor({ ecosystem: exp.ecosystem, package: exp.package }) : [];
+  const accepted = acceptedUntil(state, exp, day);
+  const fixBy = fixByFor(exp, adv);
   return {
     deployment_id: exp.deployment_id,
     advisory_id: exp.advisory_id,
@@ -93,9 +115,10 @@ function exposureView(state, exp, asOf) {
     package: exp.package,
     version: exp.version,
     opened_day: exp.opened_day,
-    fix_by: exp.fix_by,
+    fix_by: fixBy,
     exploited: adv.exploited_day !== null && adv.exploited_day <= day,
-    overdue: day > exp.fix_by,
+    overdue: accepted === null && day > fixBy,
+    accepted_until: accepted,
     via
   };
 }
@@ -109,7 +132,9 @@ function advisoryView(adv) {
     severity: adv.severity,
     likelihood: adv.likelihood,
     published_day: adv.published_day,
-    exploited_day: adv.exploited_day
+    exploited_day: adv.exploited_day,
+    amended_day: adv.amended_day === undefined ? null : adv.amended_day,
+    withdrawn_day: adv.withdrawn_day === undefined ? null : adv.withdrawn_day
   };
 }
 
@@ -172,6 +197,7 @@ function inRangeParsed(r, pv, ecosystem) {
 }
 
 function holdsForAdvisory(adv, packages) {
+  if (adv.withdrawn_day !== undefined && adv.withdrawn_day !== null) return null;
   const entry = packages.find((p) => p.ecosystem === adv.ecosystem && p.package === adv.package);
   if (!entry) return null;
   const pv = parseVersion(entry.version, adv.ecosystem);
@@ -186,12 +212,18 @@ function releaseKey(ecosystem, pkg, version) {
 }
 
 function requiresOf(state, ecosystem, pkg, version) {
-  const reqs = state.releaseRequires[releaseKey(ecosystem, pkg, version)];
-  return reqs ? reqs.map(r => ({ package: r.package, range: { introduced: r.range.introduced, fixed: r.range.fixed } })) : [];
+  return releasedRequirement(state, ecosystem, pkg, version);
 }
 
 function releasedRequirement(state, ecosystem, pkg, version) {
-  const all = state.releaseRequires[releaseKey(ecosystem, pkg, version)];
+  let releasedVersion = version;
+  const releases = state.releases[ecosystem] && state.releases[ecosystem][pkg];
+  if (releases && !releases[version]) {
+    const pv = parseVersion(version, ecosystem);
+    const original = Object.keys(releases).find(v => cmpVersion(parseVersion(v, ecosystem), pv, ecosystem) === 0);
+    if (original !== undefined) releasedVersion = original;
+  }
+  const all = state.releaseRequires[releaseKey(ecosystem, pkg, releasedVersion)];
   if (!all) return [];
   return all.map(req => ({ package: req.package, range: { introduced: req.range.introduced, fixed: req.range.fixed } }));
 }
@@ -252,7 +284,7 @@ function topLevelAndVia(state, dep) {
 function onScan(state, dep, newPackages, day) {
   const oldPackages = dep.packages;
   dep.packages = newPackages;
-  dep.last_scan_day = day;
+  dep.last_scan_day = dep.last_scan_day === null ? day : Math.max(dep.last_scan_day, day);
   // Use an array and deduplicate manually to avoid Set allocation
   const touchedAdvisoryIds = [];
   for (const pkg of oldPackages.concat(newPackages)) {
@@ -290,11 +322,32 @@ function onAdvisoryPublished(state, adv, day) {
   }
 }
 
+function orderedHistory(state, known) {
+  let events = (state.history || []).slice();
+  if (known !== undefined) {
+    const cutoff = events.findIndex(e => e.day > known);
+    if (cutoff !== -1) events = events.slice(0, cutoff);
+  }
+  return events.map((event, index) => ({ event, index })).sort((a, b) =>
+    a.event.day - b.event.day || a.index - b.index
+  ).map(x => x.event);
+}
+
 function applyHistoricalEvent(state, event) {
   if (event.name === 'tokens') applyTokens(state, event.parsed);
   else if (event.name === 'releases') applyReleases(state, event.parsed);
   else if (event.name === 'advisories') applyAdvisories(state, event.parsed);
+  else if (event.name === 'amendments') applyAmendment(state, event.advId, event.parsed);
+  else if (event.name === 'withdrawal') applyWithdrawal(state, event.advId, event.parsed);
   else if (event.name === 'exploited') applyExploited(state, event.advId, event.parsed);
+  else if (event.name === 'acceptances') {
+    if (event.status === 201) {
+      const p = event.parsed;
+      state.acceptances.push({ deployment_id: p.deployment_id, advisory_id: p.advisory_id, from: p.from, until: p.until });
+    } else if (event.status === undefined) {
+      applyAcceptance(state, event.parsed);
+    }
+  }
   else if (event.name === 'scans') applyScan(state, state.deployments[event.depId], event.parsed);
   else if (event.name === 'changes') applyChanges(state, state.deployments[event.depId], event.parsed);
   else if (event.name === 'plans') applyPlans(state, event.parsed);
@@ -303,27 +356,50 @@ function applyHistoricalEvent(state, event) {
   if (event.parsed && event.parsed.day > state.highest_day) state.highest_day = event.parsed.day;
 }
 
-function historicalState(state, asOf) {
+function historicalState(state, asOf, known) {
   if (!state.initial) return state;
   const st = JSON.parse(JSON.stringify(state.initial));
   st.fmt = FMT;
+  st.acceptances = [];
+  st.exposureIndex = {};
   st.releaseRequires = {};
   st.history = [];
   st.initial = null;
   st.as_of_min = 0;
-  for (const event of state.history || []) {
-    if (event.day > asOf) break;
-    applyHistoricalEvent(st, event);
+  st.known_min = 0;
+  st.scan_min = 0;
+  const events = orderedHistory(state, known);
+  for (const event of events) {
+    const effectiveDay = event.name === 'exploited' && event.parsed.since !== undefined ? event.parsed.since : event.day;
+    if (effectiveDay <= asOf && !['plans', 'yanks', 'freezes'].includes(event.name)) applyHistoricalEvent(st, event);
   }
   st.highest_day = asOf;
   return st;
 }
 
+function recalculateCurrent(state) {
+  if (!state.initial) return;
+  const current = historicalState(state, state.highest_day);
+  for (const key of ['teams', 'deployments', 'releases', 'advisories',
+    'exposures', 'acceptances', 'used_tokens', 'pkgIndex', 'releaseRequires']) {
+    state[key] = current[key];
+  }
+  state.exposureIndex = current.exposureIndex;
+}
+
 function validateAsOf(state, value) {
   if (value === undefined) return { value: undefined };
-  if (!/^(0|[1-9][0-9]*)$/.test(value)) return fail('bad as_of');
+  if (typeof value !== 'string' || !/^(0|[1-9][0-9]*)$/.test(value)) return fail('bad as_of');
   const day = parseInt(value, 10);
   if (day > state.highest_day || day < (state.as_of_min || 0)) return fail('bad as_of');
+  return { value: day };
+}
+
+function validateKnown(state, asOf, value) {
+  if (value === undefined) return { value: undefined };
+  if (asOf === undefined || typeof value !== 'string' || !/^(0|[1-9][0-9]*)$/.test(value)) return fail('bad known');
+  const day = parseInt(value, 10);
+  if (day < asOf || day > state.highest_day || day < (state.known_min || 0)) return fail('bad known');
   return { value: day };
 }
 
@@ -386,6 +462,7 @@ function findClosingBundle(state, dep, exp, current, slots) {
   let best = null;
   function walk(i) {
     if (best) return;
+    if (planSlotKeys(current.concat(selected)).size > slots) return;
     if (i === choices.length) {
       const resultPackages = dep.packages.map(p => {
         const u = selected.find(x => x.ecosystem === p.ecosystem && x.package === p.package);
@@ -420,6 +497,7 @@ function computePlan(state, day, slots) {
     const dep = state.deployments[exp.deployment_id];
     if (!dep || !dep.windows.includes(((day % 7) + 7) % 7)) continue;
     if ((state.freezes[exp.deployment_id] || []).some(f => f.from <= day && day <= f.until)) continue;
+    if (acceptedUntil(state, exp, day) !== null) continue;
     const adv = state.advisories[exp.advisory_id];
     const running = dep.packages.find(p => p.ecosystem === adv.ecosystem && p.package === adv.package);
     if (!running) continue;
@@ -435,7 +513,7 @@ function computePlan(state, day, slots) {
       options.push(text);
     }
     options.sort((a, b) => cmpVersion(parseVersion(a, adv.ecosystem), parseVersion(b, adv.ecosystem), adv.ecosystem));
-    if (options.length) candidates.push({ exp, dep, adv, weight: weightOf(exp, dep, adv, day) });
+    if (options.length) candidates.push({ exp, dep, adv, weight: weightOf(state, exp, dep, adv, day) });
   }
   candidates.sort((a, b) => b.weight - a.weight || (a.exp.deployment_id < b.exp.deployment_id ? -1 : a.exp.deployment_id > b.exp.deployment_id ? 1 : 0) || (a.exp.advisory_id < b.exp.advisory_id ? -1 : a.exp.advisory_id > b.exp.advisory_id ? 1 : 0));
   const upgrades = [];
@@ -826,7 +904,7 @@ function convertStage2Document(body) {
 }
 
 function validateStage3Document(body) {
-  if (!isMap(body) || body.fmt !== FMT) return false;
+  if (!isMap(body) || (body.fmt !== FMT && body.fmt !== STAGE3_FMT)) return false;
   for (const k of ['applied_seq','highest_day','feed_token','scanner_token','ops_token']) {
     if (!(k in body)) return false;
   }
@@ -856,9 +934,13 @@ function doImport(body) {
   const computedHash = computeExportHash(body);
   if (computedHash !== body.exportHash) return fail('export integrity check failed');
   const copy = JSON.parse(JSON.stringify(body));
+  const importedStage3 = body.fmt === STAGE3_FMT;
   copy.applied_seq = 0;
   copy.fmt = FMT;
+  copy.acceptances = copy.acceptances || [];
   copy.as_of_min = copy.as_of_min || 0;
+  copy.known_min = importedStage3 ? copy.highest_day : (copy.known_min || 0);
+  copy.scan_min = importedStage3 ? copy.highest_day : (copy.scan_min || 0);
   const releaseMap = {};
   copy.releaseRequires = copy.releaseRequires || {};
   for (const rel of copy.releases) {
@@ -1023,25 +1105,95 @@ function applyAdvisories(state, p) {
   };
 }
 
-function validateExploited(body) {
-  if (!validDay(body)) return fail('bad day');
-  if (!checkNoExtra(body, ['day'])) return fail('unknown field');
+function amendmentRanges(body, ecosystem) {
+  if (!Array.isArray(body.ranges) || body.ranges.length < 1 || body.ranges.length > 10) return null;
+  const ranges = [];
+  for (const r of body.ranges) {
+    if (!isMap(r) || !checkNoExtra(r, ['introduced', 'fixed'])) return null;
+    if (r.introduced !== null && (typeof r.introduced !== 'string' || r.introduced.length > 64 || parseVersion(r.introduced, ecosystem) === null)) return null;
+    if (r.fixed !== null && (typeof r.fixed !== 'string' || r.fixed.length > 64 || parseVersion(r.fixed, ecosystem) === null)) return null;
+    if (r.introduced !== null && r.fixed !== null && cmpVersion(parseVersion(r.introduced, ecosystem), parseVersion(r.fixed, ecosystem), ecosystem) >= 0) return null;
+    ranges.push({ introduced: r.introduced, fixed: r.fixed, introducedV: r.introduced === null ? null : parseVersion(r.introduced, ecosystem), fixedV: r.fixed === null ? null : parseVersion(r.fixed, ecosystem) });
+  }
+  return ranges;
+}
+
+function validateAmendment(body, ecosystem) {
+  if (!isMap(body) || !validDay(body) || !checkNoExtra(body, ['day', 'ranges', 'severity'])) return fail('bad amendment');
+  if (!('ranges' in body) && !('severity' in body)) return fail('need ranges or severity');
+  if ('severity' in body && (!isInt(body.severity) || body.severity < 0 || body.severity > 100)) return fail('bad severity');
+  const ranges = 'ranges' in body ? amendmentRanges(body, ecosystem) : null;
+  if ('ranges' in body && ranges === null) return fail('bad ranges');
+  return { parsed: { day: body.day, ranges, severity: 'severity' in body ? body.severity : null } };
+}
+
+function applyAmendment(state, advisoryId, p) {
+  const adv = state.advisories[advisoryId];
+  if (adv.withdrawn_day !== undefined && adv.withdrawn_day !== null) return { status: 409, body: err('withdrawn', 'advisory withdrawn'), persist: true, record: true };
+  if (p.ranges !== null) adv.ranges = p.ranges;
+  if (p.severity !== null) adv.severity = p.severity;
+  adv.amended_day = p.day;
+  for (const depId of Object.keys(state.deployments)) {
+    const dep = state.deployments[depId];
+    const open = findOpenExposure(state, depId, advisoryId);
+    const hold = holdsForAdvisory(adv, dep.packages);
+    if (open) {
+      if (hold === null) open.closed_day = p.day;
+      else open.version = hold;
+    } else if (hold !== null) {
+      openExposure(state, depId, advisoryId, adv.package, hold, p.day);
+    }
+  }
+  return { status: 200, body: { advisory: advisoryView(adv) }, persist: true, record: true, advanceDay: p.day };
+}
+
+function validateWithdrawal(body) {
+  if (!isMap(body) || !validDay(body) || !checkNoExtra(body, ['day'])) return fail('bad withdrawal');
   return { parsed: { day: body.day } };
+}
+
+function applyWithdrawal(state, advisoryId, p) {
+  const adv = state.advisories[advisoryId];
+  if (adv.withdrawn_day !== undefined && adv.withdrawn_day !== null) return { status: 409, body: err('withdrawn', 'advisory withdrawn'), persist: true, record: true };
+  adv.withdrawn_day = p.day;
+  for (const exp of state.exposures) {
+    if (exp.advisory_id === advisoryId && exp.closed_day === null) exp.closed_day = p.day;
+  }
+  return { status: 200, body: { advisory: advisoryView(adv) }, persist: true, record: true, advanceDay: p.day };
+}
+
+function validateExploited(body) {
+  if (!isMap(body) || !validDay(body) || !checkNoExtra(body, ['day', 'since'])) return fail('bad exploited flag');
+  if ('since' in body && (!isInt(body.since) || body.since < 0 || body.since > body.day)) return fail('bad since');
+  return { parsed: { day: body.day, since: 'since' in body ? body.since : body.day } };
 }
 
 function applyExploited(state, advisoryId, p) {
   const adv = state.advisories[advisoryId];
-  if (adv.exploited_day !== null) {
-    return { status: 409, body: err('already_exploited', 'already exploited'), persist: true, record: true };
+  if (adv.withdrawn_day !== undefined && adv.withdrawn_day !== null) return { status: 409, body: err('withdrawn', 'advisory withdrawn'), persist: true, record: true };
+  if (adv.exploited_day !== null) return { status: 409, body: err('already_exploited', 'already exploited'), persist: true, record: true };
+  const since = p.since === undefined ? p.day : p.since;
+  if (since < adv.published_day) return { status: 409, body: err('before_publication', 'exploited before publication'), persist: true, record: true };
+  adv.exploited_day = since;
+  return { status: 200, body: { advisory: advisoryView(adv) }, persist: true, record: true, advanceDay: p.day };
+}
+
+function validateAcceptance(body) {
+  if (!isMap(body) || !validDay(body) || !checkNoExtra(body, ['deployment_id', 'advisory_id', 'until', 'day'])) return fail('bad acceptance');
+  if (typeof body.deployment_id !== 'string' || !ID_RE.test(body.deployment_id) || typeof body.advisory_id !== 'string' || !ID_RE.test(body.advisory_id)) return fail('bad acceptance ids');
+  if (!isInt(body.until) || body.until < body.day) return fail('bad until');
+  return { parsed: { deployment_id: body.deployment_id, advisory_id: body.advisory_id, from: body.day, until: body.until, day: body.day } };
+}
+
+function applyAcceptance(state, p) {
+  if (!state.deployments[p.deployment_id]) return { status: 404, body: err('not_found', 'unknown deployment'), persist: true, record: true };
+  if (!findOpenExposure(state, p.deployment_id, p.advisory_id)) {
+    return { status: 409, body: err('not_exposed', 'deployment is not exposed'), persist: true, record: true };
   }
-  adv.exploited_day = p.day;
-  return {
-    status: 200,
-    body: { advisory: advisoryView(adv) },
-    persist: true,
-    record: true,
-    advanceDay: p.day
-  };
+  const acceptance = { deployment_id: p.deployment_id, advisory_id: p.advisory_id, from: p.from, until: p.until };
+  if (!state.acceptances) state.acceptances = [];
+  state.acceptances.push(acceptance);
+  return { status: 201, body: { acceptance }, persist: true, record: true, advanceDay: p.day };
 }
 
 function validateScan(body) {
@@ -1071,7 +1223,7 @@ function applyScan(state, dep, p) {
     if (!found) return { status: 409, body: err('unknown_release', 'not released'), persist: true, record: true };
   }
   onScan(state, dep, p.packages, p.day);
-  return { status: 200, body: { deployment: deploymentView(dep) }, persist: true, record: true, advanceDay: p.day };
+  return { status: 200, body: { deployment: deploymentView(dep) }, persist: true, record: true, advanceDay: p.day, recalculate: p.day < state.highest_day };
 }
 
 function validateChanges(body) {
@@ -1185,7 +1337,9 @@ function handleExposures(state, caller, query) {
   }
   const asOfCheck = validateAsOf(state, query.as_of);
   if (asOfCheck.fail) return asOfCheck;
-  const viewState = asOfCheck.value === undefined ? state : historicalState(state, asOfCheck.value);
+  const knownCheck = validateKnown(state, asOfCheck.value, query.known);
+  if (knownCheck.fail) return knownCheck;
+  const viewState = asOfCheck.value === undefined ? state : historicalState(state, asOfCheck.value, knownCheck.value);
   let ecosystemFilter = null;
   if (query.ecosystem !== undefined) {
     if (!validEcosystem(query.ecosystem)) return fail('bad ecosystem');
@@ -1231,11 +1385,13 @@ function handleExposures(state, caller, query) {
   };
 }
 
-function handleSummary(state, asOfValue) {
-  const check = validateAsOf(state, asOfValue);
+function handleSummary(state, query) {
+  const check = validateAsOf(state, query.as_of);
   if (check.fail) return check;
+  const knownCheck = validateKnown(state, check.value, query.known);
+  if (knownCheck.fail) return knownCheck;
   const d = check.value === undefined ? state.highest_day : check.value;
-  const st = check.value === undefined ? state : historicalState(state, check.value);
+  const st = check.value === undefined ? state : historicalState(state, check.value, knownCheck.value);
   let open = 0;
   let overdue = 0;
   let exploitedOpen = 0;
@@ -1244,12 +1400,13 @@ function handleSummary(state, asOfValue) {
     if (e.closed_day !== null) continue;
     const dep = st.deployments[e.deployment_id];
     const adv = st.advisories[e.advisory_id];
+    const accepted = acceptedUntil(st, e, d) !== null;
     open += 1;
-    const isOver = d > e.fix_by;
-    const isExp = adv.exploited_day !== null;
+    const isOver = !accepted && d > fixByFor(e, adv);
+    const isExp = adv.exploited_day !== null && adv.exploited_day <= d;
     if (isOver) overdue += 1;
     if (isExp) exploitedOpen += 1;
-    risk += dep.criticality * adv.severity * (isExp && adv.exploited_day <= d ? 10 : 1) * (isOver ? 5 : 1);
+    risk += weightOf(st, e, dep, adv, d);
   }
   return {
     status: 200,
@@ -1320,6 +1477,10 @@ module.exports = {
   applyReleases,
   validateAdvisories,
   applyAdvisories,
+  validateAmendment,
+  applyAmendment,
+  validateWithdrawal,
+  applyWithdrawal,
   validateExploited,
   applyExploited,
   validateScan,
@@ -1332,6 +1493,8 @@ module.exports = {
   applyYanks,
   validateFreezes,
   applyFreezes,
+  validateAcceptance,
+  applyAcceptance,
   handleExposures,
   handleSummary,
   handleDeployment,
@@ -1340,5 +1503,7 @@ module.exports = {
   topLevelAndVia,
   findClosingBundle,
   compatibleUpgrades,
+  recalculateCurrent,
+  historicalState,
   serializeStateForExport
 };
