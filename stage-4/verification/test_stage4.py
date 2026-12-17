@@ -352,6 +352,24 @@ class Stage4(Stage3):
             process.terminate()
             process.wait(timeout=5)
 
+    def test_l13_default_size_quarters_meet_request_limit(self):
+        world_dir = os.environ.get("EXPOSURE_WORLD_DIR",
+            "/workspaces/starfield-buildathon-2026/challenges/exposure/test")
+        import sys
+        sys.path.insert(0, world_dir)
+        import world_4
+        for profile in world_4.PROFILES:
+            with self.subTest(profile=profile):
+                quarter = world_4.make_quarter(7, profile=profile)
+                self.assertEqual(200, len(quarter["reset"]["deployments"]))
+                self.assertEqual(400, sum(len(day["advisories"]) for day in quarter["days"]))
+                self.assertEqual(90, len(quarter["days"]))
+                http = world_4.Http(os.environ["EXPOSURE_BASE_URL"], limit=1)
+                played = world_4.World(quarter, http, 4)
+                played.play()
+                world_4.audit(played)
+                self.assertLessEqual(http.slowest, 1)
+
     def test_l13_stage4_is_self_contained(self):
         stage = pathlib.Path(__file__).resolve().parents[1]
         self.assertTrue((stage / "Dockerfile").is_file())
