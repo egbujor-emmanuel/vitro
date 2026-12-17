@@ -431,26 +431,34 @@ function planSlotKeys(upgrades) {
   return new Set(upgrades.map(u => slotKeyFor(u, u.ecosystem)));
 }
 
-function findClosingBundle(state, dep, exp, current, slots) {
+function findClosingBundle(state, dep, exp, current, slots, cache) {
   const adv = state.advisories[exp.advisory_id];
   const running = dep.packages.find(p => p.ecosystem === adv.ecosystem && p.package === adv.package);
   if (!running) return null;
   const planned = current.filter(u => u.deployment_id === dep.deployment_id);
+  const bundleKey = dep.deployment_id + '|' + exp.advisory_id + '|' + stableStringify(current);
+  if (cache && cache.bundles.has(bundleKey)) return cache.bundles.get(bundleKey);
   const choices = [];
   for (const p of dep.packages) {
     if (planned.some(u => u.ecosystem === p.ecosystem && u.package === p.package)) continue;
-    const releases = state.releases[p.ecosystem] && state.releases[p.ecosystem][p.package];
-    if (!releases) continue;
-    const pv = parseVersion(p.version, p.ecosystem);
-    const versions = [];
-    for (const text of Object.keys(releases)) {
-      const vv = parseVersion(text, p.ecosystem);
-      if (!vv || cmpVersion(vv, pv, p.ecosystem) <= 0) continue;
-      const yanks = state.yanks[p.ecosystem + '|' + p.package] || [];
-      if (yanks.some(y => cmpVersion(vv, y.v, p.ecosystem) === 0)) continue;
-      versions.push(text);
+    const packageKey = p.ecosystem + '|' + p.package + '|' + p.version;
+    let versions = cache && cache.versions.get(packageKey);
+    if (!versions) {
+      versions = [];
+      const releases = state.releases[p.ecosystem] && state.releases[p.ecosystem][p.package];
+      if (releases) {
+        const pv = parseVersion(p.version, p.ecosystem);
+        const yanks = state.yanks[p.ecosystem + '|' + p.package] || [];
+        for (const text of Object.keys(releases)) {
+          const vv = parseVersion(text, p.ecosystem);
+          if (!vv || cmpVersion(vv, pv, p.ecosystem) <= 0) continue;
+          if (yanks.some(y => cmpVersion(vv, y.v, p.ecosystem) === 0)) continue;
+          versions.push(text);
+        }
+        versions.sort((a, b) => cmpVersion(parseVersion(a, p.ecosystem), parseVersion(b, p.ecosystem), p.ecosystem));
+      }
+      if (cache) cache.versions.set(packageKey, versions);
     }
-    versions.sort((a, b) => cmpVersion(parseVersion(a, p.ecosystem), parseVersion(b, p.ecosystem), p.ecosystem));
     if (versions.length) choices.push({ ecosystem: p.ecosystem, package: p.package, versions });
   }
   choices.sort((a, b) => {
@@ -487,10 +495,12 @@ function findClosingBundle(state, dep, exp, current, slots) {
     }
   }
   walk(0);
+  if (cache) cache.bundles.set(bundleKey, best);
   return best;
 }
 
 function computePlan(state, day, slots) {
+  const cache = { versions: new Map(), bundles: new Map() };
   const candidates = [];
   for (const exp of state.exposures) {
     if (exp.closed_day !== null) continue;
@@ -524,7 +534,7 @@ function computePlan(state, day, slots) {
     for (const c of candidates) {
       const key = c.exp.deployment_id + '|' + c.exp.ecosystem + '|' + c.exp.package;
       if (seen.has(key)) continue;
-      const bundle = findClosingBundle(state, c.dep, c.exp, upgrades, slots);
+      const bundle = findClosingBundle(state, c.dep, c.exp, upgrades, slots, cache);
       if (!bundle) continue;
       for (const u of bundle) {
         const k = u.deployment_id + '|' + u.ecosystem + '|' + u.package;
