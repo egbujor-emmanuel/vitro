@@ -135,6 +135,12 @@ while read -r id cmd seat arg _; do
       seat_ok "$seat" || continue
       case "$arg" in [0-2][0-9]:[0-5]) ;; *) echo "window needs HH:M, e.g. 21:1"; continue ;; esac
       timeout 600 python3 "$here/window.py" "$ROOM" "$seat" "$arg" 2>&1 | head -60 | cut -c1-280 ;;
+    runinfo)
+      # which run and stage are live, read-only: run.env, current.env, the autopilot log, the archive
+      for f in run.env current.env autopilot.state; do echo "-- $f"; cat "$OPS/$f" 2>/dev/null; done
+      echo "-- autopilot.log"; tail -25 "$OPS/autopilot.log" 2>/dev/null | cut -c1-250
+      echo "-- band-work"; ls "$WORK"; echo "-- archive"; ls /home/vscode/archive-* 2>/dev/null | head -20
+      echo "-- rooms"; timeout 60 band room list 2>/dev/null | grep -i vitro | head -20 | cut -c1-160 ;;
     acts)
       # what one seat has been doing in the room: its latest tool calls and thoughts, newest first
       seat_ok "$seat" || continue
