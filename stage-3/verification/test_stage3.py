@@ -103,7 +103,7 @@ class Stage3(unittest.TestCase):
         return {(item["ecosystem"], item["package"], item["version"]) for item in upgrades
                 if item["deployment_id"] == deployment}
 
-    def test_l1_release_requires_validation_limits_and_distinctness(self):
+    def test_l2_release_requires_validation_limits_and_distinctness(self):
         package = self.name()
         no_requirements = self.release(package, "1.0.0")
         self.assertEqual([], no_requirements["requires"])
@@ -129,19 +129,19 @@ class Stage3(unittest.TestCase):
                 self.invalid(call("POST", "/releases", "feed", {"package": self.name(), "version": "1.0.0",
                                                                "day": 0, "requires": requires}, self.name("k")))
 
-    def test_l1_requirement_package_is_distinct_and_same_ecosystem(self):
+    def test_l2_requirement_package_is_distinct_and_same_ecosystem(self):
         package = self.name()
         self.release(package, "1.0.0")
         self.invalid(call("POST", "/releases", "feed", {"package": package, "version": "2.0.0", "day": 0,
             "requires": [{"package": package, "range": {"introduced": None, "fixed": None}}]}, self.name("k")))
 
-    def test_l1_more_than_ten_distinct_requirements_rejected(self):
+    def test_l2_more_than_ten_distinct_requirements_rejected(self):
         requirements = [{"package": self.name("required"), "range": {"introduced": None, "fixed": None}}
                         for _ in range(11)]
         self.invalid(call("POST", "/releases", "feed", {"package": self.name(), "version": "1.0.0",
                                                            "day": 0, "requires": requirements}, self.name("k")))
 
-    def test_l1_requirement_range_uses_release_ecosystem_order(self):
+    def test_l2_requirement_range_uses_release_ecosystem_order(self):
         client = self.name("client")
         library = self.name("lib")
         self.release(library, "1.0.0", ecosystem="heron")
@@ -343,7 +343,7 @@ class Stage3(unittest.TestCase):
         upgrades = self.plan(day=2, slots=3)
         self.assertNotIn((api, "2.0.0"), {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"})
 
-    def test_l4_minimal_slots_and_joint_set_required(self):
+    def test_l5_minimal_slots_and_joint_set_required(self):
         api = self.name("api")
         worker = self.name("worker")
         lib = self.name("lib")
@@ -382,7 +382,7 @@ class Stage3(unittest.TestCase):
         self.assertNotIn((lib, "2.0.0"), selected)
         self.assertIn((lib, "1.1.0"), selected)
 
-    def test_l5_as_of_validation_order_and_bounds(self):
+    def test_l6_as_of_validation_order_and_bounds(self):
         self.assertEqual(422, call("GET", "/exposures?limit=0&as_of=bad", "ops")[0])
         self.assertEqual(422, call("GET", "/exposures?after=bad&as_of=bad", "ops")[0])
         self.assertEqual(422, call("GET", "/exposures?as_of=-1", "ops")[0])
@@ -391,7 +391,7 @@ class Stage3(unittest.TestCase):
         self.assertEqual(422, call("GET", "/summary?as_of=1", "ops")[0])
         self.assertEqual(422, call("GET", "/deployments/d1?as_of=1", "ops")[0])
 
-    def test_l5_historical_exposures_exploited_overdue_version_and_via(self):
+    def test_l6_historical_exposures_exploited_overdue_version_and_via(self):
         package = self.name()
         self.release(package, "1.0.0")
         self.release(package, "2.0.0")
@@ -413,7 +413,7 @@ class Stage3(unittest.TestCase):
         self.assertTrue(row["overdue"])
         self.assertEqual([], [row for row in self.exposures("?as_of=12") if row["advisory_id"] == advisory_id])
 
-    def test_l5_overdue_is_strictly_after_fix_by(self):
+    def test_l6_overdue_is_strictly_after_fix_by(self):
         package = self.name()
         self.release(package, "1.0.0")
         self.scan("d1", [{"package": package, "version": "1.0.0"}], 1)
@@ -426,7 +426,7 @@ class Stage3(unittest.TestCase):
             self.assertEqual(92, row["fix_by"])
             self.assertEqual(expected, row["overdue"])
 
-    def test_l5_historical_summary_counts_and_risk(self):
+    def test_l6_historical_summary_counts_and_risk(self):
         package = self.name()
         self.release(package, "1.0.0")
         self.scan("d1", [{"package": package, "version": "1.0.0"}], 1)
@@ -438,7 +438,7 @@ class Stage3(unittest.TestCase):
         self.assertEqual(0, summary["exploited_open"])
         self.assertEqual(2 * 50, summary["risk"])
 
-    def test_l5_historical_deployment_criticality_windows_and_latest_scan(self):
+    def test_l7_historical_deployment_criticality_windows_and_latest_scan(self):
         package = self.name()
         self.release(package, "1.0.0")
         self.release(package, "2.0.0")
@@ -459,7 +459,7 @@ class Stage3(unittest.TestCase):
         self.assertEqual(7, new["last_scan_day"])
         self.assertEqual("2.0.0", new["packages"][0]["version"])
 
-    def test_l5_as_of_preserves_other_exposure_filters_and_pagination(self):
+    def test_l6_as_of_preserves_other_exposure_filters_and_pagination(self):
         first = self.name("a")
         second = self.name("b")
         for package in (first, second):
@@ -472,7 +472,7 @@ class Stage3(unittest.TestCase):
         self.assertEqual(1, len(payload["exposures"]))
         self.assertTrue(payload["has_more"])
 
-    def test_l6_stage2_import_preserves_ecosystems_adds_no_requirements_and_raises_as_of_floor(self):
+    def test_l8_stage2_import_preserves_ecosystems_adds_no_requirements_and_raises_as_of_floor(self):
         repo = pathlib.Path(__file__).resolve().parents[2]
         data_dir = repo / ".scratch" / "verifier" / ("stage2-" + uuid.uuid4().hex[:12])
         data_dir.mkdir(parents=True, exist_ok=True)
@@ -528,14 +528,14 @@ class Stage3(unittest.TestCase):
             process.terminate()
             process.wait(timeout=5)
 
-    def test_l6_import_preserves_completed_responses(self):
+    def test_l8_import_preserves_completed_responses(self):
         document = self.expect(call("GET", "/_test/export"), 200)
         first = call("POST", "/_test/import", body=document)
         self.assertEqual(204, first[0], first[2])
         replay = call("POST", "/_test/import", body=document)
         self.assertEqual((first[0], first[2]), (replay[0], replay[2]))
 
-    def test_l7_policy_selects_oldest_allowed_closing_version_and_rewalks(self):
+    def test_l9_policy_selects_oldest_allowed_closing_version_and_rewalks(self):
         client = self.name("client")
         library = self.name("lib")
         self.release(library, "1.0.0")
@@ -549,7 +549,7 @@ class Stage3(unittest.TestCase):
         self.assertIn((library, "1.1.0"), selected)
         self.assertNotIn((library, "2.0.0"), selected)
 
-    def test_l7_policy_passes_over_exposure_with_no_allowed_closing_version(self):
+    def test_l9_policy_passes_over_exposure_with_no_allowed_closing_version(self):
         client = self.name("client")
         library = self.name("lib")
         self.release(library, "1.0.0")
@@ -558,6 +558,90 @@ class Stage3(unittest.TestCase):
         self.advisory(library, "1.0.0", "2.0.0")
         upgrades = self.plan(day=2, slots=4)
         self.assertNotIn((client, "2.0.0"), {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"})
+
+
+    def test_l1_inherited_release_scan_exposure_summary_regression(self):
+        package = self.name("legacy")
+        self.release(package, "1.0.0")
+        self.release(package, "2.0.0")
+        self.scan("d1", [{"package": package, "version": "1.0.0"}], 0)
+        advisory_id = self.advisory(package, "1.0.0", "2.0.0", day=0)["advisory_id"]
+        rows = [row for row in self.exposures() if row["advisory_id"] == advisory_id]
+        self.assertEqual(1, len(rows))
+        self.assertEqual(package, rows[0]["package"])
+        self.assertEqual("1.0.0", rows[0]["version"])
+        summary = self.expect(call("GET", "/summary", "ops"), 200)
+        self.assertEqual(1, summary["open_exposures"])
+        self.assertEqual(100, summary["risk"])
+
+    def test_l2_release_with_requires_replays_exact_response(self):
+        package = self.name("client")
+        dependency = self.name("dependency")
+        body = {"package": package, "version": "1.0.0", "day": 0,
+                "requires": [{"package": dependency, "range": {"introduced": "1.0.0", "fixed": None}}]}
+        key = self.name("replay")
+        first = call("POST", "/releases", "feed", body, key)
+        replay = call("POST", "/releases", "feed", body, key)
+        self.assertEqual(201, first[0], first[2])
+        self.assertEqual((first[0], first[2]), (replay[0], replay[2]))
+
+    def test_l3_via_is_empty_when_cycle_has_no_top_level_package(self):
+        first = self.name("cycle-a")
+        second = self.name("cycle-b")
+        self.release(first, "1.0.0", requires=[{"package": second,
+            "range": {"introduced": None, "fixed": None}}])
+        self.release(second, "1.0.0", requires=[{"package": first,
+            "range": {"introduced": None, "fixed": None}}])
+        self.scan("d1", [{"package": first, "version": "1.0.0"},
+                         {"package": second, "version": "1.0.0"}], 0)
+        advisory_id = self.name("cycle-advisory")
+        self.advisory(first, "1.0.0", "2.0.0", day=0, advisory_id=advisory_id)
+        row = next(row for row in self.exposures() if row["advisory_id"] == advisory_id)
+        self.assertEqual([], row["via"])
+
+    def test_l6_historical_via_uses_requirements_at_as_of(self):
+        client = self.name("historical-client")
+        library = self.name("historical-library")
+        self.release(client, "1.0.0", requires=[{"package": library,
+            "range": {"introduced": None, "fixed": None}}])
+        self.release(client, "2.0.0")
+        self.release(library, "1.0.0")
+        self.scan("d1", [{"package": client, "version": "1.0.0"},
+                         {"package": library, "version": "1.0.0"}], 1)
+        advisory_id = self.name("historical-via")
+        self.advisory(library, "1.0.0", "2.0.0", day=1, advisory_id=advisory_id)
+        self.scan("d1", [{"package": client, "version": "2.0.0"},
+                         {"package": library, "version": "1.0.0"}], 2)
+        old = next(row for row in self.exposures("?as_of=1") if row["advisory_id"] == advisory_id)
+        new = next(row for row in self.exposures("?as_of=2") if row["advisory_id"] == advisory_id)
+        self.assertEqual([client], old["via"])
+        self.assertEqual([library], new["via"])
+
+    def test_l7_historical_deployment_without_scan_has_null_last_scan_day(self):
+        deployment = self.expect(call("GET", "/deployments/d1?as_of=0", "ops"), 200)["deployment"]
+        self.assertIsNone(deployment["last_scan_day"])
+        self.assertEqual([], deployment["packages"])
+
+    def test_l9_policy_fallback_adds_smallest_compatible_closing_set(self):
+        client = self.name("fallback-client")
+        library = self.name("fallback-library")
+        self.release(client, "1.0.0", requires=[{"package": library,
+            "range": {"introduced": None, "fixed": "1.1.0"}}])
+        self.release(client, "2.0.0", requires=[{"package": library,
+            "range": {"introduced": "1.1.0", "fixed": "2.0.0"}}])
+        self.release(library, "1.0.0")
+        self.release(library, "1.1.0")
+        self.release(library, "2.0.0")
+        self.scan("d1", [{"package": client, "version": "1.0.0"},
+                         {"package": library, "version": "1.0.0"}], 0)
+        self.advisory(library, "1.0.0", "1.1.0", day=0)
+        upgrades = self.plan(day=1, slots=2)
+        selected = {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"}
+        self.assertEqual({(client, "2.0.0"), (library, "1.1.0")}, selected)
+        self.assertEqual(upgrades, self.plan(day=1, slots=2))
+
+    def test_l10_service_health_smoke(self):
+        self.assertEqual(200, call("GET", "/health")[0])
 
 
 if __name__ == "__main__":
