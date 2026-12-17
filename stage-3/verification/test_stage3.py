@@ -796,6 +796,32 @@ class Stage3(unittest.TestCase):
             process.terminate()
             process.wait(timeout=5)
 
+    def test_l1_already_planned_refusal_replays_exactly_after_restart(self):
+        process, base, data_dir, port = self.start_stage3()
+        try:
+            self.expect(call("POST", "/_test/reset", body={
+                "teams": [{"team_id": "t1", "token": TOKENS["team"]}],
+                "deployments": [{"deployment_id": "d1", "team_id": "t1", "criticality": 2,
+                                 "windows": list(range(7))}],
+                "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"],
+                "ops_token": TOKENS["ops"]}, base=base), 204)
+            body = {"day": 1, "slots": 1}
+            self.expect(call("POST", "/plans", "ops", body, self.name("first"), base=base), 201)
+            refusal_key = self.name("refusal")
+            refusal = call("POST", "/plans", "ops", body, refusal_key, base=base)
+            self.assertEqual(409, refusal[0], refusal[2])
+            self.assertEqual("already_planned", error_code(refusal[2]))
+            replay = call("POST", "/plans", "ops", body, refusal_key, base=base)
+            self.assertEqual((refusal[0], refusal[2]), (replay[0], replay[2]))
+            process.terminate()
+            process.wait(timeout=5)
+            process, base, data_dir, port = self.start_stage3(data_dir, port)
+            replay = call("POST", "/plans", "ops", body, refusal_key, base=base)
+            self.assertEqual((refusal[0], refusal[2]), (replay[0], replay[2]))
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
     def test_l10_service_health_smoke(self):
         self.assertEqual(200, call("GET", "/health")[0])
 
