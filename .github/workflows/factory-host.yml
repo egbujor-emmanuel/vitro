@@ -21,6 +21,9 @@ on:
       new_run:
         description: "start a fresh run of every stage with this tag (e.g. r2); empty = continue"
         default: ""
+      redo:
+        description: "redo the judged run from a stage: '<stage> <commit where the stage before closed>'; empty = continue"
+        default: ""
 
 permissions:
   contents: write   # the factory-status branch only
@@ -153,6 +156,7 @@ jobs:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           STATUS_TOKEN: ${{ github.token }}
           NEW_RUN: ${{ inputs.new_run }}
+          REDO: ${{ inputs.redo }}
         run: |
           set +e   # a failed tick or status push must not end the shift
           # A stray SIGTERM (2026-12-16 09:36 and 21:13, exit 143) must not end the shift either.
@@ -198,6 +202,7 @@ jobs:
           timeout 600 bash tools/seats.sh /workspaces > /tmp/seats.out 2>&1; grep -E "^[a-z0-9-]+: " /tmp/seats.out
           bash tools/ops/thread_models.sh
           if [ -n "$NEW_RUN" ]; then timeout 900 bash tools/ops/newrun.sh "$NEW_RUN" 2>&1 | tail -20; fi
+          if [ -n "$REDO" ]; then timeout 900 bash tools/ops/redo.sh $REDO 2>&1 | tail -20; fi
           start=$(date +%s); finished=no
           while :; do
             out=$(timeout 120 bash tools/ops/tick.sh 2>&1 || true)

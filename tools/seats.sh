@@ -53,6 +53,8 @@ for seat in "${seats[@]}"; do
   mandate="$factory/mandates/$seat.md"
   [ -f "$mandate" ] || { echo "no mandate for $seat" >&2; exit 1; }
   harness="$(header "$mandate" Harness)"
+  # A machine seat (the watchdog) is a process, not a Band agent: nothing to stand up.
+  case "$harness" in none*) echo "$seat: machine seat, skipped"; continue ;; esac
   model="$(header "$mandate" Model)"
   effort="$(header "$mandate" Effort)"
   transport="$(transport_for "$harness")"
@@ -82,4 +84,4 @@ for seat in "${seats[@]}"; do
   echo "$seat: $harness / $model${effort:+ / $effort}"
 done
 
-band list | grep -E "^$owner/($(IFS='|'; echo "${seats[*]}")) "
+band list | grep -E "^$owner/($(IFS='|'; echo "${seats[*]}")) " || true
