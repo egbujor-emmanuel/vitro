@@ -126,6 +126,31 @@ class Stage3(unittest.TestCase):
         process.wait(timeout=5)
         self.fail("stage-2 service did not become healthy")
 
+    def start_stage3(self, data_dir=None, port=None):
+        repo = pathlib.Path(__file__).resolve().parents[2]
+        if data_dir is None:
+            data_dir = repo / ".scratch" / "verifier" / ("stage3-" + uuid.uuid4().hex[:12])
+        data_dir.mkdir(parents=True, exist_ok=True)
+        if port is None:
+            with socket.socket() as sock:
+                sock.bind(("127.0.0.1", 0))
+                port = sock.getsockname()[1]
+        base = f"http://127.0.0.1:{port}"
+        process = subprocess.Popen(["node", str(repo / "stage-3" / "server.js")],
+                                   env=dict(os.environ, PORT=str(port), DATA_DIR=str(data_dir)),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                with urllib.request.urlopen(base + "/health", timeout=1) as response:
+                    if response.status == 200:
+                        return process, base, data_dir, port
+            except (OSError, urllib.error.URLError):
+                time.sleep(0.05)
+        process.terminate()
+        process.wait(timeout=5)
+        self.fail("stage-3 service did not become healthy")
+
     def reset_stage2(self, base):
         self.expect(call("POST", "/_test/reset", body={
             "teams": [{"team_id": "t1", "token": TOKENS["team"]}],
@@ -133,6 +158,36 @@ class Stage3(unittest.TestCase):
                              "windows": list(range(7))}],
             "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"],
             "ops_token": TOKENS["ops"]}, base=base), 204)
+
+    def import_then_add_same_package_advisory(self, target_base):
+        process, stage2_base = self.start_stage2()
+        try:
+            self.reset_stage2(stage2_base)
+            self.expect(call("POST", "/releases", "feed", {"ecosystem": "heron", "package": "lib",
+                "version": "1.0", "day": 0}, self.name("k"), base=stage2_base), 201)
+            first = self.name("imported-a1")
+            second = self.name("later-a2")
+            for advisory_id, day in ((first, 1),):
+                self.expect(call("POST", "/advisories", "feed", {"advisory_id": advisory_id,
+                    "ecosystem": "heron", "package": "lib", "day": day,
+                    "ranges": [{"introduced": "1.0", "fixed": "2.0"}], "severity": 50,
+                    "likelihood": 100}, self.name("k"), base=stage2_base), 201)
+            self.expect(call("POST", "/deployments/d1/scans", "scanner", {"day": 4,
+                "packages": [{"ecosystem": "heron", "package": "lib", "version": "1.0"}]},
+                self.name("k"), base=stage2_base), 200)
+            document = self.expect(call("GET", "/_test/export", base=stage2_base), 200)
+            self.assertEqual(204, call("POST", "/_test/import", body=document, base=target_base)[0])
+            self.expect(call("POST", "/deployments/d1/scans", "scanner", {"day": 6,
+                "packages": [{"ecosystem": "heron", "package": "lib", "version": "1.0"}]},
+                self.name("k"), base=target_base), 200)
+            self.expect(call("POST", "/advisories", "feed", {"advisory_id": second,
+                "ecosystem": "heron", "package": "lib", "day": 7,
+                "ranges": [{"introduced": "1.0", "fixed": "2.0"}], "severity": 50,
+                "likelihood": 100}, self.name("k"), base=target_base), 201)
+            return first, second
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
 
     def test_l2_release_requires_validation_limits_and_distinctness(self):
         package = self.name()
@@ -715,6 +770,28 @@ class Stage3(unittest.TestCase):
             self.assertEqual(1, summary["open_exposures"])
             self.assertEqual(100, summary["risk"])
             self.assertEqual([], [row for row in self.exposures() if row["advisory_id"] == advisory_id])
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
+    def test_l8_imported_history_allows_later_advisory_for_same_package(self):
+        first, second = self.import_then_add_same_package_advisory(BASE)
+        payload = self.expect(call("GET", "/exposures?as_of=7", "ops"), 200)
+        advisory_ids = {row["advisory_id"] for row in payload["exposures"]}
+        self.assertIn(first, advisory_ids)
+        self.assertIn(second, advisory_ids)
+
+    def test_l8_imported_history_allows_later_advisory_after_restart(self):
+        process, base, data_dir, port = self.start_stage3()
+        try:
+            first, second = self.import_then_add_same_package_advisory(base)
+            process.terminate()
+            process.wait(timeout=5)
+            process, base, data_dir, port = self.start_stage3(data_dir, port)
+            payload = self.expect(call("GET", "/exposures?as_of=7", "ops", base=base), 200)
+            advisory_ids = {row["advisory_id"] for row in payload["exposures"]}
+            self.assertIn(first, advisory_ids)
+            self.assertIn(second, advisory_ids)
         finally:
             process.terminate()
             process.wait(timeout=5)
