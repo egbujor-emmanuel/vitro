@@ -338,6 +338,11 @@ class Stage4(Stage3):
             stale = call("POST", "/deployments/d1/scans", "scanner", {"day": 4,
                 "packages": [{"package": "p", "version": "1.0.0"}]}, self.name("k"))
             self.assertEqual((409, "stale_time"), (stale[0], error_code(stale[2])), stale[2])
+            below_floor = call("POST", "/deployments/d1/scans", "scanner", {"day": 10,
+                "packages": [{"package": "p", "version": "1.0.0"}]}, self.name("k"))
+            self.assertEqual((409, "stale_time"), (below_floor[0], error_code(below_floor[2])), below_floor[2])
+            self.expect(call("POST", "/deployments/d1/scans", "scanner", {"day": 20,
+                "packages": [{"package": "p", "version": "1.0.0"}]}, self.name("k")), 200)
             self.invalid(call("GET", "/exposures?as_of=5&known=4", "ops"))
             self.invalid(call("GET", "/exposures?as_of=5&known=5", "ops"))
             self.invalid(call("GET", "/exposures?as_of=5&known=10", "ops"))
