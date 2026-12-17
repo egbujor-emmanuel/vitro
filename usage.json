@@ -1,0 +1,15 @@
+{
+  "workspace": "/workspaces",
+  "sessions": 4,
+  "models": {
+    "claude-sonnet-5-5": {
+      "input": 1984,
+      "cache_write": 2427116,
+      "cache_read": 211465675,
+      "output": 384583,
+      "first": "2026-12-15T07:36:02.917Z",
+      "last": "2026-12-17T03:30:04.594Z",
+      "sessions": 4
+    }
+  }
+}
