@@ -10,6 +10,8 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/current.sh"
+RUN_LABEL=JUDGED
+[ -f "$OPS/run.env" ] && . "$OPS/run.env"
 N=${1:?usage: stage.sh <stage number> [--post]}
 POST=${2:-}
 KIT=/workspaces/starfield-buildathon-2026
@@ -30,7 +32,7 @@ pid=$(ps -eo pid,args | awk '$2=="python3" && $3=="tools/watchdog.py" {print $1}
 out=$(band chat new --as "$OWNER/coordinator" --with "$OWNER" --with "$OWNER/watchdog" 2>&1)
 ROOM=$(echo "$out" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
 [ -n "$ROOM" ] || { echo "room not created: $out"; exit 1; }
-band room rename "$ROOM" "VITRO JUDGED stage $N" > /dev/null
+band room rename "$ROOM" "VITRO $RUN_LABEL stage $N" > /dev/null
 cat > "$OPS/current.env" <<ENV
 STAGE=$N
 ROOM=$ROOM
@@ -69,7 +71,7 @@ anything you cannot resolve as BLOCKED in the stage outcome.
 
 Finish with the FINAL REPORT for this stage.
 TXT
-echo "room $ROOM named 'VITRO JUDGED stage $N'"
+echo "room $ROOM named 'VITRO $RUN_LABEL stage $N'"
 if [ "$POST" = --post ]; then
   cid=$(band room participants "$ROOM" 2>&1 | grep -i "coordinator" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
   [ -n "$cid" ] || { echo "coordinator id not found:"; band room participants "$ROOM"; exit 1; }

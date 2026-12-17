@@ -90,7 +90,10 @@ while read -r id cmd seat arg _; do
     rhelp)
       timeout 30 band runtime "${seat:-interrupt}" -h 2>&1 | head -30 ;;
     update)
-      git -C "$here/../.." pull -q --ff-only origin main 2>&1 | tail -2; git -C "$here/../.." log --oneline -1 ;;
+      git -C "$here/../.." update-index --no-assume-unchanged $(git -C "$here/../.." ls-files -v | awk '/^h /{print $2}') 2>/dev/null
+      git -C "$here/../.." checkout -q -- . 2>/dev/null
+      git -C "$here/../.." pull -q --ff-only origin main 2>&1 | tail -2; git -C "$here/../.." log --oneline -1
+      bash "$here/hide_submission.sh" ;;
     seats)
       (cd "$here/../.." && timeout 600 bash tools/seats.sh /workspaces 2>&1 | grep -E "^[a-z0-9-]+: ")
       bash "$here/thread_models.sh" ;;

@@ -73,11 +73,14 @@ A handoff must let its receiver act with no other message. It states:
 ## P6. The roster is decided per task
 
 The coordinator starts with the core seats (coordinator, builder, verifier, gate). It
-adds a bench seat only when the task needs it, and says why in ROSTER:
+adds a bench seat only when the task needs it, and says why in ROSTER. A condition below
+holds when the stage's own specification meets it **or any earlier specification the
+stage extends does**: a later stage inherits every objective, interface and invariant of
+the stages it widens, so a seat that was needed for them is needed again.
 
 | Bench seat | Added when |
 |---|---|
-| measurer | the specification defines a quantity to minimise or maximise and supplies a way to measure it |
+| measurer | the specification defines a quantity to minimise or maximise and supplies a way to measure it, or the task's material includes a simulator, scenario generator or end-to-end player |
 | customer | the deliverable has a human-facing interface |
 | builder-2 | the work splits into disjoint files, or an objective allows competing candidates |
 | auditor | the stage carries persistence, concurrency, security or money-like invariants |
@@ -126,6 +129,11 @@ When ROSTER includes a measurer:
    - every response within the specification's time limit.
 3. Competing candidates are scored on the same inputs. The better SCORE wins, not the
    better argument.
+4. When the task's material includes a simulator, scenario generator or end-to-end
+   player, the input sets include what it generates at its default size, for every
+   profile it names, and SCORE reports its own result and its own audit on each. An input
+   it rejects (a rule break, a late response, a report that differs from what it sent)
+   counts as a total loss.
 
 ## P10. Bounds
 

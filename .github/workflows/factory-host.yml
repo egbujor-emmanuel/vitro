@@ -18,6 +18,9 @@ on:
       dry_run:
         description: "install and check only"
         default: "false"
+      new_run:
+        description: "start a fresh run of every stage with this tag (e.g. r2); empty = continue"
+        default: ""
 
 permissions:
   contents: write   # the factory-status branch only
@@ -41,10 +44,12 @@ jobs:
       KIT_REPO: https://github.com/band-ai/starfield-buildathon-2026
       STATE_PATHS: >-
         home/vscode/.jam home/vscode/.local/share/opencode home/vscode/.config/opencode
-        home/vscode/.claude home/vscode/.claude.json workspaces/band-work workspaces/.factory-logs
+        home/vscode/.claude home/vscode/.claude.json home/vscode/archive-r1 workspaces/band-work workspaces/.factory-logs
         workspaces/starfield-buildathon-2026
     steps:
       - uses: actions/checkout@v4
+      - name: Keep earlier runs out of the seats' reach
+        run: bash tools/ops/hide_submission.sh
 
       - uses: actions/setup-node@v4
         with:
@@ -147,6 +152,7 @@ jobs:
           NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           STATUS_TOKEN: ${{ github.token }}
+          NEW_RUN: ${{ inputs.new_run }}
         run: |
           set +e   # a failed tick or status push must not end the shift
           # A stray SIGTERM (2026-12-16 09:36 and 21:13, exit 143) must not end the shift either.
@@ -191,6 +197,7 @@ jobs:
           for i in $(seq 1 24); do band daemon status 2>/dev/null | grep -q "^daemon running" && break; sleep 5; done
           timeout 600 bash tools/seats.sh /workspaces > /tmp/seats.out 2>&1; grep -E "^[a-z0-9-]+: " /tmp/seats.out
           bash tools/ops/thread_models.sh
+          if [ -n "$NEW_RUN" ]; then timeout 900 bash tools/ops/newrun.sh "$NEW_RUN" 2>&1 | tail -20; fi
           start=$(date +%s); finished=no
           while :; do
             out=$(timeout 120 bash tools/ops/tick.sh 2>&1 || true)
