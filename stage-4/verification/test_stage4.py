@@ -239,6 +239,8 @@ class Stage4(Stage3):
             with self.subTest(day=day):
                 row = self.row(advisory_id, f"?as_of={day}")
                 self.assertEqual(accepted_until, row["accepted_until"])
+                if day in (5, 8):
+                    self.assertGreater(day, row["fix_by"])
                 self.assertFalse(row["overdue"])
                 summary = self.expect(call("GET", f"/summary?as_of={day}", "ops"), 200)
                 self.assertEqual(0, summary["risk"])
@@ -325,6 +327,8 @@ class Stage4(Stage3):
             self.assertEqual((409, "stale_time"), (stale[0], error_code(stale[2])), stale[2])
             self.invalid(call("GET", "/exposures?as_of=5&known=4", "ops"))
             self.assertEqual(200, call("GET", "/exposures?as_of=5&known=5", "ops")[0])
+            self.invalid(call("GET", "/exposures?as_of=5&known=10", "ops"))
+            self.assertEqual(200, call("GET", "/exposures?as_of=5&known=20", "ops")[0])
         finally:
             process.terminate()
             process.wait(timeout=5)
