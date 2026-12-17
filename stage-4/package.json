@@ -1,7 +1,7 @@
 {
-  "name": "exposure-stage3",
+  "name": "exposure-stage4",
   "version": "1.0.0",
   "private": true,
-  "description": "Exposure stage 3 service",
+  "description": "Exposure stage 4 service",
   "main": "server.js"
 }

@@ -22,7 +22,10 @@ const ROUTES = [
   { method: 'POST', re: /^\/tokens$/, auth: true, roles: ['ops'], name: 'tokens', idem: true },
   { method: 'POST', re: /^\/releases$/, auth: true, roles: ['feed'], name: 'releases', idem: true },
   { method: 'POST', re: /^\/advisories$/, auth: true, roles: ['feed'], name: 'advisories', idem: true },
+  { method: 'POST', re: new RegExp('^/advisories/(' + ID_RE_SRC.slice(1, -1) + ')/amendments$'), auth: true, roles: ['feed'], name: 'amendments', idem: true },
+  { method: 'POST', re: new RegExp('^/advisories/(' + ID_RE_SRC.slice(1, -1) + ')/withdrawal$'), auth: true, roles: ['feed'], name: 'withdrawal', idem: true },
   { method: 'POST', re: new RegExp('^/advisories/(' + ID_RE_SRC.slice(1, -1) + ')/exploited$'), auth: true, roles: ['feed'], name: 'exploited', idem: true },
+  { method: 'POST', re: /^\/acceptances$/, auth: true, roles: ['ops', 'team'], name: 'acceptances', idem: true },
   { method: 'GET', re: new RegExp('^/advisories/(' + ID_RE_SRC.slice(1, -1) + ')$'), auth: true, roles: ['ops'], name: 'get-advisory' },
   { method: 'POST', re: new RegExp('^/deployments/(' + ID_RE_SRC.slice(1, -1) + ')/scans$'), auth: true, roles: ['scanner'], name: 'scans', idem: true },
   { method: 'POST', re: new RegExp('^/deployments/(' + ID_RE_SRC.slice(1, -1) + ')/changes$'), auth: true, roles: ['ops'], name: 'changes', idem: true },
@@ -92,7 +95,10 @@ function replayEntry(e) {
   if (e.name === 'tokens') r = svc.applyTokens(state, e.parsed);
   else if (e.name === 'releases') r = svc.applyReleases(state, e.parsed);
   else if (e.name === 'advisories') r = svc.applyAdvisories(state, e.parsed);
+  else if (e.name === 'amendments') r = svc.applyAmendment(state, e.advId, e.parsed);
+  else if (e.name === 'withdrawal') r = svc.applyWithdrawal(state, e.advId, e.parsed);
   else if (e.name === 'exploited') r = svc.applyExploited(state, e.advId, e.parsed);
+  else if (e.name === 'acceptances') r = svc.applyAcceptance(state, e.parsed);
   else if (e.name === 'scans') r = svc.applyScan(state, state.deployments[e.depId], e.parsed);
   else if (e.name === 'changes') r = svc.applyChanges(state, state.deployments[e.depId], e.parsed);
   else if (e.name === 'plans') r = svc.applyPlans(state, e.parsed);
@@ -103,7 +109,7 @@ function replayEntry(e) {
   }
   if (e.parsed && e.t === 'op') {
     if (!state.history) state.history = [];
-    state.history.push({ day: e.parsed.day, name: e.name, parsed: e.parsed, depId: e.depId || null, advId: e.advId || null });
+    state.history.push({ day: e.parsed.day, name: e.name, parsed: e.parsed, depId: e.depId || null, advId: e.advId || null, status: e.status });
   }
   if (!state.idempotency[e.callerId]) state.idempotency[e.callerId] = {};
   state.idempotency[e.callerId][e.key] = { path: e.path, bodyKey: e.bodyKey, status: e.status, body: e.body };
@@ -121,6 +127,8 @@ for (const e of store.readWal()) {
 }
 // Rebuild indexes after WAL replay (in case snapshot had arrays)
 rebuildPkgIndexSets(state);
+rebuildExposureIndex(state);
+svc.recalculateCurrent(state);
 rebuildExposureIndex(state);
 // Startup compaction: fold the log into the snapshot.
 store.writeSnapshot(state);
@@ -217,7 +225,7 @@ async function handle(req, res) {
   // ids in the path
   let dep = null;
   let adv = null;
-  if (route.name === 'exploited') {
+  if (route.name === 'exploited' || route.name === 'amendments' || route.name === 'withdrawal') {
     adv = state.advisories[m[1]];
     if (!adv) { send(res, 404, svc.err('not_found', 'unknown advisory')); return; }
   } else if (route.name === 'get-advisory') {
@@ -250,7 +258,7 @@ async function handle(req, res) {
     }
   }
 
-  if (route.name === 'freezes' && caller.kind === 'team') {
+  if ((route.name === 'freezes' || route.name === 'acceptances') && caller.kind === 'team') {
     const target = state.deployments[parsedBody && parsedBody.deployment_id];
     if (!target || target.team_id !== caller.team_id) {
       send(res, 404, svc.err('not_found', 'unknown deployment'));
@@ -318,7 +326,7 @@ async function handle(req, res) {
     return;
   }
   if (route.name === 'summary') {
-    const r = svc.handleSummary(state, query.as_of);
+    const r = svc.handleSummary(state, query);
     send(res, r.status, r.body);
     return;
   }
@@ -328,7 +336,10 @@ async function handle(req, res) {
   if (route.name === 'tokens') v = svc.validateTokens(parsedBody);
   else if (route.name === 'releases') v = svc.validateReleases(parsedBody);
   else if (route.name === 'advisories') v = svc.validateAdvisories(parsedBody);
+  else if (route.name === 'amendments') v = svc.validateAmendment(parsedBody, adv.ecosystem);
+  else if (route.name === 'withdrawal') v = svc.validateWithdrawal(parsedBody);
   else if (route.name === 'exploited') v = svc.validateExploited(parsedBody);
+  else if (route.name === 'acceptances') v = svc.validateAcceptance(parsedBody);
   else if (route.name === 'scans') v = svc.validateScan(parsedBody);
   else if (route.name === 'changes') v = svc.validateChanges(parsedBody);
   else if (route.name === 'plans') v = svc.validatePlans(parsedBody);
@@ -358,9 +369,11 @@ async function handle(req, res) {
     return;
   }
 
-  // stale_time
+  // Ordinary requests retain the nondecreasing-day rule. Scans may be up to
+  // fourteen days late, except below an imported document's fixed floor.
   const day = v.parsed.day;
-  if (day < state.highest_day) {
+  const scanFloor = Math.max(state.highest_day - 14, state.scan_min || 0);
+  if (day < state.highest_day && (route.name !== 'scans' || day < scanFloor)) {
     const r = { status: 409, body: svc.err('stale_time', 'stale day'), record: true };
     await recordAndRespond(req, res, pathname, route, callerId, key, bodyKey, r, null);
     return;
@@ -372,7 +385,10 @@ async function handle(req, res) {
     if (route.name === 'tokens') r = svc.applyTokens(state, v.parsed);
     else if (route.name === 'releases') r = svc.applyReleases(state, v.parsed);
     else if (route.name === 'advisories') r = svc.applyAdvisories(state, v.parsed);
+    else if (route.name === 'amendments') r = svc.applyAmendment(state, m[1], v.parsed);
+    else if (route.name === 'withdrawal') r = svc.applyWithdrawal(state, m[1], v.parsed);
     else if (route.name === 'exploited') r = svc.applyExploited(state, m[1], v.parsed);
+    else if (route.name === 'acceptances') r = svc.applyAcceptance(state, v.parsed);
     else if (route.name === 'scans') r = svc.applyScan(state, dep, v.parsed);
     else if (route.name === 'changes') r = svc.applyChanges(state, dep, v.parsed);
     else if (route.name === 'plans') r = svc.applyPlans(state, v.parsed);
@@ -394,7 +410,13 @@ async function recordAndRespond(req, res, pathname, route, callerId, key, bodyKe
   }
   if (r.apply && parsed) {
     if (!state.history) state.history = [];
-    state.history.push({ day: parsed.day, name: route.name, parsed: JSON.parse(JSON.stringify(parsed)), depId: r.depId || null, advId: r.advId || null });
+    state.history.push({ day: parsed.day, name: route.name, parsed: JSON.parse(JSON.stringify(parsed)), depId: r.depId || null, advId: r.advId || null, status: r.status });
+  }
+  if (r.recalculate) {
+    svc.recalculateCurrent(state);
+    if (route.name === 'scans' && r.status === 200) {
+      r.body = { deployment: svc.deploymentView(state.deployments[r.depId]) };
+    }
   }
   if (r.record) {
     state.idempotency[callerId][key] = {

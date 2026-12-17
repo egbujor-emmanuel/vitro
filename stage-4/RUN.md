@@ -1,10 +1,10 @@
-# Exposure — stage 3
+# Exposure — stage 4
 
 Build and run:
 
 ```sh
-docker build -t exposure-stage3 stage-3
-docker run --rm -e PORT=8080 -p 8080:8080 exposure-stage3
+docker build -t exposure-stage4 stage-4
+docker run --rm -e PORT=8080 -p 8080:8080 exposure-stage4
 ```
 
 The service serves the API and the self-contained dashboard on port 8080. No
@@ -13,7 +13,7 @@ manual setup and no outbound network at run time are required.
 Run it without Docker (Node 22+):
 
 ```sh
-node stage-3/server.js        # PORT and DATA_DIR may be set via environment
+node stage-4/server.js        # PORT and DATA_DIR may be set via environment
 ```
 
 State is persisted to `$DATA_DIR/state.json` (default `/data` inside the
