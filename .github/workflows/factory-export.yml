@@ -1,0 +1,48 @@
+# One-off, read-only export of the finished judged run: restores the last saved factory state
+# and uploads the judged repository (as a git bundle with every seat's commit), usage.json,
+# OpenCode token totals and the operator logs. Never starts the BAND daemon or any seat.
+name: factory-export
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  export:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      KIT_REPO: https://github.com/band-ai/starfield-buildathon-2026
+      BAND_DEB_BASE: https://downloads.band.ai/desktop/latest/linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Restore the last saved state
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/factory-state.tgz
+          key: factory-state-none
+          restore-keys: factory-state-
+          fail-on-cache-miss: true
+      - name: Unpack and install the CLI
+        run: |
+          sudo mkdir -p /workspaces /home/vscode && sudo chown -R "$USER:$USER" /workspaces /home/vscode
+          tar xzf /tmp/factory-state.tgz -C /
+          ln -sfn "$GITHUB_WORKSPACE" /workspaces/vitro
+          cd /tmp && curl -fsSLO "$BAND_DEB_BASE/band-amd64.deb" && curl -fsSLO "$BAND_DEB_BASE/jam-amd64.deb"
+          sudo apt-get install -y -qq ./band-amd64.deb ./jam-amd64.deb > /dev/null
+          cd /workspaces/starfield-buildathon-2026 && python3.12 -m venv .venv && .venv/bin/python -m pip install -q -r harness/requirements.txt
+      - name: Export
+        env:
+          HOME: /home/vscode
+        run: bash tools/export/export.sh /tmp/export
+      - uses: actions/upload-artifact@v4
+        with:
+          name: judged-run-export
+          path: /tmp/export
+          retention-days: 7
