@@ -73,6 +73,11 @@ while read -r id cmd seat arg _; do
     pids)
       # process ids and names only (no arguments), lowest first: which pids the runner itself holds
       ps -eo pid,etime,comm --sort=pid | awk 'NR==1 || $3 ~ /Runner|bash|jamd|band|opencode|claude|node|python|sleep|timeout/' | head -60 ;;
+    lastpost)
+      # one seat's newest text post in the room, in full (wrapped), mentions stripped
+      seat_ok "$seat" || continue
+      timeout 60 band room messages "$ROOM" --type text 2>/dev/null | grep "^20" | grep " $seat (Agent)" | head -1 \
+        | sed -E 's/@\[\[[^]]*\]\] //g' | grep -viE "token|secret|bearer" | cut -c1-4000 | fold -w 200 ;;
     tsettings)
       # one seat's saved runtime settings and policy for this room's thread (read-only)
       seat_ok "$seat" || continue
