@@ -904,6 +904,8 @@ class Stage3(unittest.TestCase):
             refusal = call("POST", "/plans", "ops", body, refusal_key, base=base)
             self.assertEqual(409, refusal[0], refusal[2])
             self.assertEqual("already_planned", error_code(refusal[2]))
+            self.expect(call("POST", "/releases", "feed", {"package": self.name("later"),
+                "version": "1.0.0", "day": 3}, self.name("k"), base=base), 201)
             replay = call("POST", "/plans", "ops", body, refusal_key, base=base)
             self.assertEqual((refusal[0], refusal[2]), (replay[0], replay[2]))
             process.terminate()
