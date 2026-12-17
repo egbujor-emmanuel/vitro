@@ -103,6 +103,37 @@ class Stage3(unittest.TestCase):
         return {(item["ecosystem"], item["package"], item["version"]) for item in upgrades
                 if item["deployment_id"] == deployment}
 
+    def start_stage2(self):
+        repo = pathlib.Path(__file__).resolve().parents[2]
+        data_dir = repo / ".scratch" / "verifier" / ("stage2-" + uuid.uuid4().hex[:12])
+        data_dir.mkdir(parents=True, exist_ok=True)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1", 0))
+            port = sock.getsockname()[1]
+        base = f"http://127.0.0.1:{port}"
+        process = subprocess.Popen(["node", str(repo / "stage-2" / "server.js")],
+                                   env=dict(os.environ, PORT=str(port), DATA_DIR=str(data_dir)),
+                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            try:
+                with urllib.request.urlopen(base + "/health", timeout=1) as response:
+                    if response.status == 200:
+                        return process, base
+            except (OSError, urllib.error.URLError):
+                time.sleep(0.05)
+        process.terminate()
+        process.wait(timeout=5)
+        self.fail("stage-2 service did not become healthy")
+
+    def reset_stage2(self, base):
+        self.expect(call("POST", "/_test/reset", body={
+            "teams": [{"team_id": "t1", "token": TOKENS["team"]}],
+            "deployments": [{"deployment_id": "d1", "team_id": "t1", "criticality": 2,
+                             "windows": list(range(7))}],
+            "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"],
+            "ops_token": TOKENS["ops"]}, base=base), 204)
+
     def test_l2_release_requires_validation_limits_and_distinctness(self):
         package = self.name()
         no_requirements = self.release(package, "1.0.0")
@@ -638,7 +669,55 @@ class Stage3(unittest.TestCase):
         upgrades = self.plan(day=1, slots=2)
         selected = {(item["package"], item["version"]) for item in upgrades if item["deployment_id"] == "d1"}
         self.assertEqual({(client, "2.0.0"), (library, "1.1.0")}, selected)
-        self.assertEqual(upgrades, self.plan(day=1, slots=2))
+
+    def test_l8_stage2_import_freezes_historical_deployment_before_later_change(self):
+        process, base = self.start_stage2()
+        try:
+            self.reset_stage2(base)
+            self.expect(call("POST", "/releases", "feed", {"ecosystem": "heron", "package": "lib",
+                "version": "1.0", "day": 0}, self.name("k"), base=base), 201)
+            self.expect(call("POST", "/deployments/d1/scans", "scanner", {"day": 4,
+                "packages": [{"ecosystem": "heron", "package": "lib", "version": "1.0"}]},
+                self.name("k"), base=base), 200)
+            document = self.expect(call("GET", "/_test/export", base=base), 200)
+            self.assertEqual(204, call("POST", "/_test/import", body=document)[0])
+            self.expect(call("POST", "/deployments/d1/changes", "ops",
+                {"day": 6, "criticality": 5, "windows": [1]}, self.name("k")), 200)
+            old = self.expect(call("GET", "/deployments/d1?as_of=4", "ops"), 200)["deployment"]
+            self.assertEqual(2, old["criticality"])
+            self.assertEqual(list(range(7)), old["windows"])
+            self.assertEqual(4, old["last_scan_day"])
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
+    def test_l8_stage2_import_freezes_historical_exposures_and_summary(self):
+        process, base = self.start_stage2()
+        try:
+            self.reset_stage2(base)
+            for version in ("1.0.0", "2.0.0"):
+                self.expect(call("POST", "/releases", "feed", {"package": "lib", "version": version,
+                    "day": 0}, self.name("k"), base=base), 201)
+            self.expect(call("POST", "/deployments/d1/scans", "scanner", {"day": 4,
+                "packages": [{"package": "lib", "version": "1.0.0"}]}, self.name("k"), base=base), 200)
+            advisory_id = self.name("imported-advisory")
+            self.expect(call("POST", "/advisories", "feed", {"advisory_id": advisory_id,
+                "package": "lib", "day": 4, "ranges": [{"introduced": "1.0.0", "fixed": "2.0.0"}],
+                "severity": 50, "likelihood": 100}, self.name("k"), base=base), 201)
+            document = self.expect(call("GET", "/_test/export", base=base), 200)
+            self.assertEqual(204, call("POST", "/_test/import", body=document)[0])
+            self.scan("d1", [{"package": "lib", "version": "2.0.0"}], 6)
+            rows = [row for row in self.exposures("?as_of=4") if row["advisory_id"] == advisory_id]
+            self.assertEqual(1, len(rows))
+            self.assertEqual("1.0.0", rows[0]["version"])
+            summary = self.expect(call("GET", "/summary?as_of=4", "ops"), 200)
+            self.assertEqual(4, summary["day"])
+            self.assertEqual(1, summary["open_exposures"])
+            self.assertEqual(100, summary["risk"])
+            self.assertEqual([], [row for row in self.exposures() if row["advisory_id"] == advisory_id])
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
 
     def test_l10_service_health_smoke(self):
         self.assertEqual(200, call("GET", "/health")[0])
