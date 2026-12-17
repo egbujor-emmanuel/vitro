@@ -239,8 +239,6 @@ class Stage4(Stage3):
             with self.subTest(day=day):
                 row = self.row(advisory_id, f"?as_of={day}")
                 self.assertEqual(accepted_until, row["accepted_until"])
-                if day in (5, 8):
-                    self.assertGreater(day, row["fix_by"])
                 self.assertFalse(row["overdue"])
                 summary = self.expect(call("GET", f"/summary?as_of={day}", "ops"), 200)
                 self.assertEqual(0, summary["risk"])
@@ -248,6 +246,19 @@ class Stage4(Stage3):
         self.assertIsNone(expired["accepted_until"])
         self.assertTrue(expired["overdue"])
         self.assertEqual(900, self.expect(call("GET", "/summary?as_of=9", "ops"), 200)["risk"])
+
+    def test_l9_accepted_exposure_past_fix_by_is_not_overdue(self):
+        _, advisory_id = self.fixture(day=1, severity=90)
+        self.expect(self.acceptance(advisory_id, day=2, until=12), 201)
+        self.expect(call("POST", "/deployments/d1/changes", "ops",
+                         {"day": 12, "criticality": 2, "windows": list(range(7))}, self.name("k")), 200)
+        accepted = self.row(advisory_id, "?as_of=10")
+        self.assertEqual(8, accepted["fix_by"])
+        self.assertEqual(12, accepted["accepted_until"])
+        self.assertFalse(accepted["overdue"])
+        expired = self.row(advisory_id, "?as_of=13")
+        self.assertIsNone(expired["accepted_until"])
+        self.assertTrue(expired["overdue"])
 
     def test_l9_l12_accepted_open_exposure_omitted_from_plan_until_expiry(self):
         package, advisory_id = self.fixture(day=1)
@@ -309,6 +320,8 @@ class Stage4(Stage3):
             advisory_body = {"advisory_id": "A1", "package": "p", "day": 5,
                 "ranges": [{"introduced": "1.0.0", "fixed": "2.0.0"}], "severity": 50, "likelihood": 100}
             self.expect(call("POST", "/advisories", "feed", advisory_body, self.name("k"), base=base), 201)
+            self.expect(call("POST", "/deployments/d1/changes", "ops",
+                             {"day": 20, "criticality": 2, "windows": list(range(7))}, self.name("k"), base=base), 200)
             document = self.expect(call("GET", "/_test/export", base=base), 200)
             quarter = document.get("quarter")
             self.assertEqual(204, call("POST", "/_test/import", body=document)[0])
@@ -326,8 +339,9 @@ class Stage4(Stage3):
                 "packages": [{"package": "p", "version": "1.0.0"}]}, self.name("k"))
             self.assertEqual((409, "stale_time"), (stale[0], error_code(stale[2])), stale[2])
             self.invalid(call("GET", "/exposures?as_of=5&known=4", "ops"))
-            self.assertEqual(200, call("GET", "/exposures?as_of=5&known=5", "ops")[0])
+            self.invalid(call("GET", "/exposures?as_of=5&known=5", "ops"))
             self.invalid(call("GET", "/exposures?as_of=5&known=10", "ops"))
+            self.invalid(call("GET", "/exposures?as_of=5&known=19", "ops"))
             self.assertEqual(200, call("GET", "/exposures?as_of=5&known=20", "ops")[0])
         finally:
             process.terminate()
