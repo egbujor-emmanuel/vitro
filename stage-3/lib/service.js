@@ -308,6 +308,12 @@ function historicalState(state, asOf) {
   const st = JSON.parse(JSON.stringify(state.initial));
   st.fmt = FMT;
   st.releaseRequires = {};
+  st.pkgIndex = {};
+  for (const adv of Object.values(st.advisories)) {
+    const key = adv.ecosystem + '|' + adv.package;
+    if (!st.pkgIndex[key]) st.pkgIndex[key] = new Set();
+    st.pkgIndex[key].add(adv.advisory_id);
+  }
   st.history = [];
   st.initial = null;
   st.as_of_min = 0;
