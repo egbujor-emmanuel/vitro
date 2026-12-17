@@ -796,6 +796,99 @@ class Stage3(unittest.TestCase):
             process.terminate()
             process.wait(timeout=5)
 
+    def test_l8_imported_advisory_reaches_later_scan_on_another_deployment(self):
+        process, stage2_base = self.start_stage2()
+        try:
+            self.expect(call("POST", "/_test/reset", body={
+                "teams": [{"team_id": "t1", "token": TOKENS["team"]}],
+                "deployments": [
+                    {"deployment_id": "d1", "team_id": "t1", "criticality": 2, "windows": list(range(7))},
+                    {"deployment_id": "d2", "team_id": "t1", "criticality": 2, "windows": list(range(7))}],
+                "feed_token": TOKENS["feed"], "scanner_token": TOKENS["scanner"],
+                "ops_token": TOKENS["ops"]}, base=stage2_base), 204)
+            self.expect(call("POST", "/releases", "feed", {"ecosystem": "heron", "package": "lib",
+                "version": "1.0", "day": 0}, self.name("k"), base=stage2_base), 201)
+            advisory_id = self.name("shared-imported-advisory")
+            self.expect(call("POST", "/advisories", "feed", {"advisory_id": advisory_id,
+                "ecosystem": "heron", "package": "lib", "day": 1,
+                "ranges": [{"introduced": "1.0", "fixed": "2.0"}], "severity": 50,
+                "likelihood": 100}, self.name("k"), base=stage2_base), 201)
+            self.expect(call("POST", "/deployments/d1/scans", "scanner", {"day": 4,
+                "packages": [{"ecosystem": "heron", "package": "lib", "version": "1.0"}]},
+                self.name("k"), base=stage2_base), 200)
+            document = self.expect(call("GET", "/_test/export", base=stage2_base), 200)
+            self.assertEqual(204, call("POST", "/_test/import", body=document)[0])
+            self.expect(call("POST", "/deployments/d2/scans", "scanner", {"day": 6,
+                "packages": [{"ecosystem": "heron", "package": "lib", "version": "1.0"}]},
+                self.name("k")), 200)
+            rows = [row for row in self.exposures("?as_of=6") if row["advisory_id"] == advisory_id]
+            self.assertEqual({"d1", "d2"}, {row["deployment_id"] for row in rows})
+        finally:
+            process.terminate()
+            process.wait(timeout=5)
+
+    def test_l6_summary_overdue_and_exploited_overdue_counts_and_risk(self):
+        ordinary = self.name("overdue")
+        exploited = self.name("exploited-overdue")
+        for package in (ordinary, exploited):
+            self.release(package, "1.0.0", day=0)
+            self.release(package, "2.0.0", day=0)
+        self.scan("d1", [{"package": ordinary, "version": "1.0.0"},
+                         {"package": exploited, "version": "1.0.0"}], 0)
+        self.advisory(ordinary, "1.0.0", "2.0.0", day=0)
+        exploited_id = self.advisory(exploited, "1.0.0", "2.0.0", day=0)["advisory_id"]
+        self.expect(call("POST", f"/advisories/{exploited_id}/exploited", "feed",
+                         {"day": 1}, self.name("k")), 200)
+        self.expect(call("POST", "/deployments/d1/changes", "ops",
+                         {"day": 91, "criticality": 2, "windows": list(range(7))}, self.name("k")), 200)
+        for query in ("", "?as_of=91"):
+            summary = self.expect(call("GET", "/summary" + query, "ops"), 200)
+            self.assertEqual(2, summary["open_exposures"])
+            self.assertEqual(2, summary["overdue"])
+            self.assertEqual(1, summary["exploited_open"])
+            self.assertEqual(5500, summary["risk"])
+
+    def test_l6_summary_overdue_boundary_is_strictly_after_fix_by(self):
+        package = self.name("summary-boundary")
+        self.release(package, "1.0.0", day=0)
+        self.scan("d1", [{"package": package, "version": "1.0.0"}], 0)
+        self.advisory(package, "1.0.0", "2.0.0", day=0)
+        for day, overdue, risk in ((90, 0, 100), (91, 1, 500)):
+            self.expect(call("POST", "/deployments/d1/changes", "ops",
+                {"day": day, "criticality": 2, "windows": list(range(7))}, self.name("k")), 200)
+            summary = self.expect(call("GET", f"/summary?as_of={day}", "ops"), 200)
+            self.assertEqual(overdue, summary["overdue"])
+            self.assertEqual(risk, summary["risk"])
+
+    def test_l5_plan_does_not_treat_fix_by_day_as_overdue_for_ordering(self):
+        boundary = self.name("z-boundary")
+        other = self.name("a-other")
+        for package in (boundary, other):
+            self.release(package, "1.0.0", day=0)
+            self.release(package, "2.0.0", day=0)
+        self.scan("d1", [{"package": boundary, "version": "1.0.0"},
+                         {"package": other, "version": "1.0.0"}], 0)
+        self.advisory(boundary, "1.0.0", "2.0.0", day=0, advisory_id=f"z-{self.ns}")
+        self.advisory(other, "1.0.0", "2.0.0", day=1, advisory_id=f"a-{self.ns}")
+        upgrades = self.plan(day=90, slots=1)
+        self.assertEqual({other}, {item["package"] for item in upgrades})
+
+    def test_l5_plan_counts_exploited_on_plan_day_for_ordering(self):
+        exploited = self.name("z-exploited")
+        other = self.name("a-other")
+        for package in (exploited, other):
+            self.release(package, "1.0.0", day=0)
+            self.release(package, "2.0.0", day=0)
+        self.scan("d1", [{"package": exploited, "version": "1.0.0"},
+                         {"package": other, "version": "1.0.0"}], 0)
+        exploited_id = f"z-{self.ns}"
+        self.advisory(exploited, "1.0.0", "2.0.0", day=0, advisory_id=exploited_id)
+        self.advisory(other, "1.0.0", "2.0.0", day=0, advisory_id=f"a-{self.ns}")
+        self.expect(call("POST", f"/advisories/{exploited_id}/exploited", "feed",
+                         {"day": 90}, self.name("k")), 200)
+        upgrades = self.plan(day=90, slots=1)
+        self.assertEqual({exploited}, {item["package"] for item in upgrades})
+
     def test_l10_service_health_smoke(self):
         self.assertEqual(200, call("GET", "/health")[0])
 
