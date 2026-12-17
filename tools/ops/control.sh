@@ -11,7 +11,7 @@ cmds="${1:?commands file}"; done_ids="${2:?done file}"
 touch "$done_ids"
 seat_ok() { case " $SEATS " in *" $1 "*) return 0;; esac; echo "unknown seat '$1'"; return 1; }
 
-while read -r id cmd seat arg _; do
+while read -r id cmd seat arg rest; do
   [ -n "$id" ] && [ "${id#\#}" = "$id" ] || continue
   grep -qxF "$id" "$done_ids" && continue
   echo "$id" >> "$done_ids"
@@ -135,6 +135,11 @@ while read -r id cmd seat arg _; do
       seat_ok "$seat" || continue
       case "$arg" in [0-2][0-9]:[0-5]) ;; *) echo "window needs HH:M, e.g. 21:1"; continue ;; esac
       timeout 600 python3 "$here/window.py" "$ROOM" "$seat" "$arg" 2>&1 | head -60 | cut -c1-280 ;;
+    redo)
+      # redo the judged run from stage <seat> on commit <arg>, then optional seeds (tools/ops/redo.sh)
+      # shellcheck disable=SC2086
+      timeout 900 bash "$here/redo.sh" "$seat" "$arg" $rest 2>&1 | grep -viE "key|token|secret" | tail -20 | cut -c1-220
+      . "$OPS/current.env" 2>/dev/null; echo "live room: ${ROOM:-none}" ;;
     openstage)
       # open stage <arg> of the live run, only when no stage room is live yet; prints why it fails
       if [ -n "${ROOM:-}" ]; then echo "a stage room is already live ($ROOM); not opening another"; continue; fi
