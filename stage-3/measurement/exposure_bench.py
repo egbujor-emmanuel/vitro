@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Independent Exposure stage-1 quarter-loss bench. Stdlib only."""
+"""Independent Exposure stage-3 quarter-loss bench. Stdlib only."""
 import argparse
 import copy
+import itertools
 import json
-import math
 import statistics
 import time
 import urllib.error
@@ -13,6 +13,10 @@ from pathlib import Path
 
 def version(value):
     return tuple(map(int, value.split(".")))
+
+
+def version_text(value):
+    return ".".join(map(str, value))
 
 
 def inside(v, r):
@@ -33,16 +37,25 @@ def initial_state(scenario):
             "criticality": d["criticality"], "windows": d["windows"],
             "packages": dict(d["packages"]),
         }
+    requirements = {}
+    for package, releases in scenario.get("requirements", {}).items():
+        for release, reqs in releases.items():
+            requirements[(package, version(release))] = reqs
     return {"deployments": deployments, "advisories": advisories,
-            "releases": {p: sorted(map(version, vs)) for p, vs in scenario["releases"].items()}}
+            "releases": {p: sorted(map(version, vs)) for p, vs in scenario["releases"].items()},
+            "requirements": requirements}
 
 
 def exposed(state, dep_id, advisory_id):
     d = state["deployments"][dep_id]
+    return exposed_packages(state, d["packages"], advisory_id)
+
+
+def exposed_packages(state, packages, advisory_id):
     a = state["advisories"][advisory_id]
-    if a["package"] not in d["packages"]:
+    if a["package"] not in packages:
         return False
-    v = version(d["packages"][a["package"]])
+    v = version(packages[a["package"]])
     return any(inside(v, r) for r in a["ranges"])
 
 
@@ -67,24 +80,125 @@ def released_closing(state, dep_id, advisory_id):
             if v > old and not any(inside(v, r) for r in a["ranges"])]
 
 
+def requirements_for(state, package, release):
+    return state["requirements"].get((package, release), [])
+
+
+def requirement_holds(packages, requirement):
+    package = requirement["package"]
+    return package in packages and inside(version(packages[package]), requirement["range"])
+
+
+def compatible_upgrade(state, dep_id, upgrades):
+    """Check rule 3 after all of one deployment's upgrades happen together."""
+    if dep_id not in state["deployments"]:
+        return False
+    packages = dict(state["deployments"][dep_id]["packages"])
+    changes = {}
+    for upgrade in upgrades:
+        package = upgrade["package"]
+        if package not in packages or package in changes:
+            return False
+        target = version(upgrade["version"])
+        if target <= version(packages[package]) or target not in state["releases"].get(package, []):
+            return False
+        changes[package] = target
+        packages[package] = upgrade["version"]
+    for package, target in changes.items():
+        reqs = requirements_for(state, package, target)
+        if not all(requirement_holds(packages, req) for req in reqs):
+            return False
+    for package, current in list(packages.items()):
+        if package in changes:
+            continue
+        reqs = requirements_for(state, package, version(current))
+        for req in reqs:
+            if req["package"] in changes and not requirement_holds(packages, req):
+                return False
+    return True
+
+
+def packages_after(state, dep_id, upgrades):
+    packages = dict(state["deployments"][dep_id]["packages"])
+    for upgrade in upgrades:
+        packages[upgrade["package"]] = upgrade["version"]
+    return packages
+
+
+def deployment_upgrades(upgrades, dep_id):
+    return [u for u in upgrades if u["deployment_id"] == dep_id]
+
+
+def single_addition(state, dep_id, advisory_id, upgrades):
+    if any(u["package"] == state["advisories"][advisory_id]["package"]
+           for u in deployment_upgrades(upgrades, dep_id)):
+        return None
+    existing = deployment_upgrades(upgrades, dep_id)
+    package = state["advisories"][advisory_id]["package"]
+    for target in released_closing(state, dep_id, advisory_id):
+        addition = {"deployment_id": dep_id, "package": package, "version": version_text(target)}
+        if compatible_upgrade(state, dep_id, existing + [addition]):
+            return addition
+    return None
+
+
+def closing_set(state, dep_id, advisory_id, upgrades, limit):
+    """Find a deterministic fewest-upgrade compatible set for one exposure."""
+    existing = deployment_upgrades(upgrades, dep_id)
+    used = {u["package"] for u in existing}
+    target_package = state["advisories"][advisory_id]["package"]
+    if target_package in used:
+        return None
+    available = sorted(p for p in state["deployments"][dep_id]["packages"] if p not in used)
+    for size in range(1, min(limit, len(available)) + 1):
+        for combo in itertools.combinations(available, size):
+            if target_package not in combo:
+                continue
+            choices = []
+            for package in combo:
+                current = version(state["deployments"][dep_id]["packages"][package])
+                choices.append([v for v in state["releases"].get(package, []) if v > current])
+            if any(not values for values in choices):
+                continue
+            for targets in itertools.product(*choices):
+                additions = [{"deployment_id": dep_id, "package": package,
+                              "version": version_text(target)}
+                             for package, target in zip(combo, targets)]
+                complete = existing + additions
+                if not compatible_upgrade(state, dep_id, complete):
+                    continue
+                packages = packages_after(state, dep_id, complete)
+                if not exposed_packages(state, packages, advisory_id):
+                    return additions
+    return None
+
+
 def baseline_plan(state, day, slots):
-    ranked = []
-    for dep_id, advisory_id in exposures(state):
-        d = state["deployments"][dep_id]
-        if day % 7 not in d["windows"] or not released_closing(state, dep_id, advisory_id):
-            continue
-        ranked.append((-weight(state, dep_id, advisory_id, day), dep_id, advisory_id))
     upgrades = []
-    used = set()
-    for _, dep_id, advisory_id in sorted(ranked):
-        package = state["advisories"][advisory_id]["package"]
-        if (dep_id, package) in used:
+    while len(upgrades) < slots:
+        ranked = []
+        for dep_id, advisory_id in exposures(state):
+            d = state["deployments"][dep_id]
+            if day % 7 not in d["windows"] or not released_closing(state, dep_id, advisory_id):
+                continue
+            ranked.append((-weight(state, dep_id, advisory_id, day), dep_id, advisory_id))
+        ranked.sort()
+        added = False
+        for _, dep_id, advisory_id in ranked:
+            addition = single_addition(state, dep_id, advisory_id, upgrades)
+            if addition is not None:
+                upgrades.append(addition)
+                added = True
+                break
+        if added:
             continue
-        target = min(released_closing(state, dep_id, advisory_id))
-        upgrades.append({"deployment_id": dep_id, "package": package,
-                         "version": ".".join(map(str, target))})
-        used.add((dep_id, package))
-        if len(upgrades) == slots:
+        for _, dep_id, advisory_id in ranked:
+            additions = closing_set(state, dep_id, advisory_id, upgrades, slots - len(upgrades))
+            if additions is not None:
+                upgrades.extend(additions)
+                added = True
+                break
+        if not added:
             break
     return upgrades
 
@@ -112,23 +226,45 @@ def run_baseline(scenario):
     return sum(losses)
 
 
+def full_knowledge_size(state, dep_id, slots):
+    """Smallest compatible day-zero plan closing every exposure on a deployment."""
+    dep_exposures = [a for d, a in exposures(state) if d == dep_id]
+    if not dep_exposures:
+        return 0
+    available = sorted(state["deployments"][dep_id]["packages"])
+    for size in range(1, min(slots, len(available)) + 1):
+        for combo in itertools.combinations(available, size):
+            choices = []
+            for package in combo:
+                current = version(state["deployments"][dep_id]["packages"][package])
+                choices.append([v for v in state["releases"].get(package, []) if v > current])
+            if any(not values for values in choices):
+                continue
+            for targets in itertools.product(*choices):
+                upgrades = [{"deployment_id": dep_id, "package": package,
+                             "version": version_text(target)}
+                            for package, target in zip(combo, targets)]
+                if not compatible_upgrade(state, dep_id, upgrades):
+                    continue
+                packages = packages_after(state, dep_id, upgrades)
+                if all(not exposed_packages(state, packages, a) for a in dep_exposures):
+                    return size
+    return None
+
+
 def validate_scenario(scenario):
     assert scenario["days"] == 90
     assert scenario["slots"] >= 0
-    # Every bench input has a full-knowledge zero-loss plan on day zero.
+    # Every input has a compatible full-knowledge day-zero plan with zero loss.
     state = initial_state(scenario)
-    needed = set()
-    for dep_id, advisory_id in exposures(state):
-        assert advisory_id in state["advisories"]
-        assert released_closing(state, dep_id, advisory_id)
-        assert 0 in state["deployments"][dep_id]["windows"]
-        needed.add((dep_id, state["advisories"][advisory_id]["package"]))
-    assert len(needed) <= scenario["slots"]
-    # One newest release per deployment/package closes every initial exposure.
-    for dep_id, package in needed:
-        candidates = state["releases"][package]
-        state["deployments"][dep_id]["packages"][package] = ".".join(map(str, max(candidates)))
-    assert not exposures(state)
+    needed = 0
+    for dep_id in sorted(state["deployments"]):
+        assert 0 in state["deployments"][dep_id]["windows"] or not any(
+            d == dep_id for d, _ in exposures(state))
+        size = full_knowledge_size(state, dep_id, scenario["slots"])
+        assert size is not None
+        needed += size
+    assert needed <= scenario["slots"]
 
 
 def load_set(path):
@@ -154,7 +290,8 @@ def baseline_command(paths, repeat):
         rows.append({"name": s["name"], "set": str(path), "loss": statistics.mean(losses),
                      "min": min(losses), "max": max(losses), "bound": 0,
                      "no_plan_loss": no_plan_loss(s)})
-    return {"policy": "section-14", "repeat": repeat, "aggregate": aggregate(rows), "inputs": rows}
+    return {"policy": "stage-3-starting-policy", "repeat": repeat,
+            "aggregate": aggregate(rows), "inputs": rows}
 
 
 class Client:
@@ -206,19 +343,22 @@ def check_plan(state, scenario, day, upgrades):
         if package not in d["packages"] or (dep_id, package) in used:
             return "not running or duplicate deployment/package"
         try:
-            target = version(u["version"])
+            version(u["version"])
         except Exception:
             return "bad version"
-        if target <= version(d["packages"][package]) or target not in state["releases"].get(package, []):
-            return "not a newer release"
         used.add((dep_id, package))
+    for dep_id in {u["deployment_id"] for u in upgrades}:
+        if not compatible_upgrade(state, dep_id, deployment_upgrades(upgrades, dep_id)):
+            return "requirement violation or invalid release upgrade"
     if len(upgrades) < scenario["slots"]:
         for dep_id, advisory_id in exposures(state):
-            package = state["advisories"][advisory_id]["package"]
-            if (dep_id, package) in used or day % 7 not in state["deployments"][dep_id]["windows"]:
+            if day % 7 not in state["deployments"][dep_id]["windows"]:
                 continue
-            if released_closing(state, dep_id, advisory_id):
+            if single_addition(state, dep_id, advisory_id, upgrades) is not None:
                 return "underfilled while an exposure-closing upgrade remains"
+            if closing_set(state, dep_id, advisory_id, upgrades,
+                           scenario["slots"] - len(upgrades)) is not None:
+                return "underfilled while an exposure-closing upgrade set remains"
     return None
 
 
@@ -236,13 +376,16 @@ def run_candidate(client, scenario, prefix):
     for package, versions in scenario["releases"].items():
         for v in versions:
             status, _ = client.call("POST", "/releases", "feed",
-                                    {"package": package, "version": v, "day": 0},
+                                    {"ecosystem": scenario.get("ecosystem", "wren"),
+                                     "package": package, "version": v, "day": 0,
+                                     "requires": scenario.get("requirements", {}).get(package, {}).get(v, [])},
                                     f"{prefix}-rel-{package}-{v}")
             if status != 201:
                 return None, "release failed", client
     for a in scenario["advisories"]:
         payload = {k: a[k] for k in ("advisory_id", "package", "ranges", "severity", "likelihood")}
         payload["day"] = 0
+        payload["ecosystem"] = scenario.get("ecosystem", "wren")
         status, _ = client.call("POST", "/advisories", "feed", payload, f"{prefix}-adv-{a['advisory_id']}")
         if status != 201:
             return None, "advisory failed", client
@@ -273,9 +416,7 @@ def run_candidate(client, scenario, prefix):
         for u in upgrades:
             by_deployment.setdefault(u["deployment_id"], []).append(u)
         for dep_id, changes in sorted(by_deployment.items()):
-            packages = dict(state["deployments"][dep_id]["packages"])
-            for u in changes:
-                packages[u["package"]] = u["version"]
+            packages = packages_after(state, dep_id, [])
             payload = [{"package": p, "version": v} for p, v in sorted(packages.items())]
             status, _ = client.call("POST", f"/deployments/{dep_id}/scans", "scanner",
                                     {"day": day, "packages": payload}, f"{prefix}-scan-{day}-{dep_id}")
