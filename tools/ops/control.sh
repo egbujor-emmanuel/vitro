@@ -73,6 +73,12 @@ while read -r id cmd seat arg _; do
     pids)
       # process ids and names only (no arguments), lowest first: which pids the runner itself holds
       ps -eo pid,etime,comm --sort=pid | awk 'NR==1 || $3 ~ /Runner|bash|jamd|band|opencode|claude|node|python|sleep|timeout/' | head -60 ;;
+    tsettings)
+      # one seat's saved runtime settings and policy for this room's thread (read-only)
+      seat_ok "$seat" || continue
+      timeout 60 band runtime settings --as "$OWNER/$seat" --host-session "default-$ROOM" 2>&1 | grep -viE "key|token|secret" | head -25
+      timeout 60 band runtime policy --as "$OWNER/$seat" --host-session "default-$ROOM" 2>&1 | grep -viE "key|token|secret" | head -15
+      timeout 30 band runtime settings -h 2>&1 | grep -iE "permission|mode" | head -8 ;;
     bhelp)
       # help for any band subcommand, e.g. "bhelp room messages"
       timeout 30 band ${seat:-} ${arg:-} -h 2>&1 | head -40 ;;
