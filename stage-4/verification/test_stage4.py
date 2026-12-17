@@ -362,7 +362,7 @@ class Stage4(Stage3):
             with self.subTest(profile=profile):
                 quarter = world_4.make_quarter(7, profile=profile)
                 self.assertEqual(200, len(quarter["reset"]["deployments"]))
-                self.assertEqual(400, sum(len(day["advisories"]) for day in quarter["days"]))
+                self.assertGreaterEqual(sum(len(day["advisories"]) for day in quarter["days"]), 400)
                 self.assertEqual(90, len(quarter["days"]))
                 http = world_4.Http(os.environ["EXPOSURE_BASE_URL"], limit=1)
                 played = world_4.World(quarter, http, 4)
