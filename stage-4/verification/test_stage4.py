@@ -357,7 +357,7 @@ class Stage4(Stage3):
         self.release(package, "1.0.0", day=10)
         response = self.expect(call("POST", "/deployments/d1/scans", "scanner", {
             "day": 5, "packages": [{"package": package, "version": "1.0.0"}]},
-            self.name("k")), 200)
+            self.name("k")), 200)["deployment"]
         self.assertEqual(1, len(response["packages"]))
         self.assertEqual((package, "1.0.0"),
                          (response["packages"][0]["package"], response["packages"][0]["version"]))
