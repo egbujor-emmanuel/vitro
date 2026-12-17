@@ -1,0 +1,13 @@
+# Prints BAND CLI help (no daemon, no state): used to pick safe flags before any export.
+name: band-help
+on:
+  workflow_dispatch:
+jobs:
+  help:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - run: |
+          cd /tmp && curl -fsSLO https://downloads.band.ai/desktop/latest/linux/band-amd64.deb && curl -fsSLO https://downloads.band.ai/desktop/latest/linux/jam-amd64.deb
+          sudo apt-get update -qq && sudo apt-get install -y -qq ./band-amd64.deb ./jam-amd64.deb > /dev/null
+          band --version; band -h; echo ====; band daemon -h; echo ====; band daemon run -h; echo ====; band room -h; echo ====; band room messages -h | head -5; echo ====; band agent -h | head -40; echo ====; band runtime -h 2>&1 | grep -iE "pause|disable|stop|offline" ; band agent pause -h 2>&1 | head; band agent disable -h 2>&1 | head
