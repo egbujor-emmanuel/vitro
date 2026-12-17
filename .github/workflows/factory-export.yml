@@ -9,6 +9,9 @@ on:
       rooms:
         description: "1 = also export the 4 judged rooms (daemon up, no seat runtime installed)"
         default: "0"
+      exclude:
+        description: "space-separated Claude Code session ids to leave out of usage.json (rehearsals, spikes)"
+        default: ""
 
 permissions:
   contents: read
@@ -45,6 +48,7 @@ jobs:
         env:
           HOME: /home/vscode
           EXPORT_ROOMS: ${{ inputs.rooms }}
+          USAGE_EXCLUDE: ${{ inputs.exclude }}
         run: bash tools/export/export.sh /tmp/export
       - uses: actions/upload-artifact@v4
         with:

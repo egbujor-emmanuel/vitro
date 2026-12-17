@@ -23,7 +23,8 @@ cp "$OPS/stuckguard.out" "$OPS/stuckguard.done" "$OPS/control.done" "$OUT/" 2>/d
 ls "$WORK/checks" > "$OUT/checks-dirs.txt" 2>/dev/null
 
 echo "== usage.json (Claude Code and Codex logs, per the kit)"
-(cd "$KIT" && .venv/bin/python -m harness usage /workspaces --out "$OUT/usage.json") 2>&1 | tail -40 | tee "$OUT/usage.txt"
+ex=(); for s in ${USAGE_EXCLUDE:-}; do ex+=(--exclude "$s"); done
+(cd "$KIT" && git log -1 --format='kit %h %ci' && .venv/bin/python -m harness usage /workspaces --out "$OUT/usage.json" "${ex[@]}") 2>&1 | tail -40 | tee "$OUT/usage.txt"
 
 echo "== OpenCode token use in the judged window"
 python3 /workspaces/vitro/tools/export/opencode_usage.py /home/vscode/.local/share/opencode "$since" "$until" "$OUT/opencode-usage.json" 2>&1 | tee "$OUT/opencode-usage.txt"
