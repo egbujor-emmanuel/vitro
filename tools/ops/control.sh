@@ -135,6 +135,12 @@ while read -r id cmd seat arg _; do
       seat_ok "$seat" || continue
       case "$arg" in [0-2][0-9]:[0-5]) ;; *) echo "window needs HH:M, e.g. 21:1"; continue ;; esac
       timeout 600 python3 "$here/window.py" "$ROOM" "$seat" "$arg" 2>&1 | head -60 | cut -c1-280 ;;
+    openstage)
+      # open stage <arg> of the live run, only when no stage room is live yet; prints why it fails
+      if [ -n "${ROOM:-}" ]; then echo "a stage room is already live ($ROOM); not opening another"; continue; fi
+      echo "-- seats log before"; tail -8 "$OPS/seats-s${seat:-1}.log" 2>/dev/null | grep -viE "key|token|secret" | cut -c1-220
+      timeout 900 bash "$here/stage.sh" "${seat:-1}" --post 2>&1 | grep -viE "key|token|secret" | tail -30 | cut -c1-220
+      . "$OPS/current.env" 2>/dev/null; echo "live room: ${ROOM:-none}" ;;
     runinfo)
       # which run and stage are live, read-only: run.env, current.env, the autopilot log, the archive
       for f in run.env current.env autopilot.state; do echo "-- $f"; cat "$OPS/$f" 2>/dev/null; done
