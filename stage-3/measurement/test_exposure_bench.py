@@ -22,7 +22,7 @@ class BaselineTests(unittest.TestCase):
     def test_starting_policy_uses_oldest_release_for_ranked_advisory(self):
         state = initial_state(self.scenarios[1])
         self.assertEqual(baseline_plan(state, 0, 4), [
-            {"deployment_id": "d1", "package": "libz", "version": "1.1.0"}
+            {"deployment_id": "d1", "ecosystem": "wren", "package": "libz", "version": "1.1.0"}
         ])
 
     def test_total_loss_penalty_exceeds_baseline(self):
@@ -33,17 +33,17 @@ class BaselineTests(unittest.TestCase):
         state = initial_state(self.scenarios[5])
         self.assertIsNone(single_addition(state, "d1", "A1", []))
         self.assertEqual(baseline_plan(state, 0, 3), [
-            {"deployment_id": "d1", "package": "api", "version": "2.0.0"},
-            {"deployment_id": "d1", "package": "libz", "version": "1.1.0"},
-            {"deployment_id": "d1", "package": "worker", "version": "2.0.0"},
+            {"deployment_id": "d1", "ecosystem": "wren", "package": "api", "version": "2.0.0"},
+            {"deployment_id": "d1", "ecosystem": "wren", "package": "libz", "version": "1.1.0"},
+            {"deployment_id": "d1", "ecosystem": "wren", "package": "worker", "version": "2.0.0"},
         ])
 
     def test_rule_four_requires_closing_set(self):
         state = initial_state(self.scenarios[6])
         additions = closing_set(state, "d1", "A1", [], 2)
         self.assertEqual(additions, [
-            {"deployment_id": "d1", "package": "api", "version": "2.0.0"},
-            {"deployment_id": "d1", "package": "libz", "version": "1.1.0"},
+            {"deployment_id": "d1", "ecosystem": "wren", "package": "api", "version": "2.0.0"},
+            {"deployment_id": "d1", "ecosystem": "wren", "package": "libz", "version": "1.1.0"},
         ])
         self.assertEqual(check_plan(state, self.scenarios[6], 0, []),
                          "underfilled while an exposure-closing upgrade set remains")
@@ -51,9 +51,16 @@ class BaselineTests(unittest.TestCase):
 
     def test_simultaneous_rule_three_rejects_partial_upgrade(self):
         state = initial_state(self.scenarios[6])
-        partial = [{"deployment_id": "d1", "package": "libz", "version": "1.1.0"}]
+        partial = [{"deployment_id": "d1", "ecosystem": "wren", "package": "libz", "version": "1.1.0"}]
         self.assertEqual(check_plan(state, self.scenarios[6], 0, partial),
                          "requirement violation or invalid release upgrade")
+
+    def test_non_plain_shared_release_uses_one_slot_across_deployments(self):
+        scenario = self.scenarios[2]
+        state = initial_state(scenario)
+        upgrades = baseline_plan(state, 0, 1)
+        self.assertEqual(len(upgrades), 2)
+        self.assertEqual(check_plan(state, scenario, 0, upgrades), None)
 
 
 if __name__ == "__main__":

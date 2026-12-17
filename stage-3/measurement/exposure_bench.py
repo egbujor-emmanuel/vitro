@@ -42,6 +42,7 @@ def initial_state(scenario):
         for release, reqs in releases.items():
             requirements[(package, version(release))] = reqs
     return {"deployments": deployments, "advisories": advisories,
+            "ecosystem": scenario.get("ecosystem", "wren"),
             "releases": {p: sorted(map(version, vs)) for p, vs in scenario["releases"].items()},
             "requirements": requirements}
 
@@ -129,20 +130,30 @@ def deployment_upgrades(upgrades, dep_id):
     return [u for u in upgrades if u["deployment_id"] == dep_id]
 
 
-def single_addition(state, dep_id, advisory_id, upgrades):
+def slot_count(upgrades, ecosystem):
+    if ecosystem == "plain":
+        keys = {(u["deployment_id"], ecosystem, u["package"]) for u in upgrades}
+    else:
+        keys = {(ecosystem, u["package"], u["version"]) for u in upgrades}
+    return len(keys)
+
+
+def single_addition(state, dep_id, advisory_id, upgrades, slots=None):
     if any(u["package"] == state["advisories"][advisory_id]["package"]
            for u in deployment_upgrades(upgrades, dep_id)):
         return None
     existing = deployment_upgrades(upgrades, dep_id)
     package = state["advisories"][advisory_id]["package"]
     for target in released_closing(state, dep_id, advisory_id):
-        addition = {"deployment_id": dep_id, "package": package, "version": version_text(target)}
-        if compatible_upgrade(state, dep_id, existing + [addition]):
+        addition = {"deployment_id": dep_id, "ecosystem": state["ecosystem"],
+                    "package": package, "version": version_text(target)}
+        if ((slots is None or slot_count(upgrades + [addition], state["ecosystem"]) <= slots) and
+                compatible_upgrade(state, dep_id, existing + [addition])):
             return addition
     return None
 
 
-def closing_set(state, dep_id, advisory_id, upgrades, limit):
+def closing_set(state, dep_id, advisory_id, upgrades, slots):
     """Find a deterministic fewest-upgrade compatible set for one exposure."""
     existing = deployment_upgrades(upgrades, dep_id)
     used = {u["package"] for u in existing}
@@ -150,7 +161,7 @@ def closing_set(state, dep_id, advisory_id, upgrades, limit):
     if target_package in used:
         return None
     available = sorted(p for p in state["deployments"][dep_id]["packages"] if p not in used)
-    for size in range(1, min(limit, len(available)) + 1):
+    for size in range(1, len(available) + 1):
         for combo in itertools.combinations(available, size):
             if target_package not in combo:
                 continue
@@ -161,11 +172,12 @@ def closing_set(state, dep_id, advisory_id, upgrades, limit):
             if any(not values for values in choices):
                 continue
             for targets in itertools.product(*choices):
-                additions = [{"deployment_id": dep_id, "package": package,
-                              "version": version_text(target)}
+                additions = [{"deployment_id": dep_id, "ecosystem": state["ecosystem"],
+                              "package": package, "version": version_text(target)}
                              for package, target in zip(combo, targets)]
                 complete = existing + additions
-                if not compatible_upgrade(state, dep_id, complete):
+                if (slot_count(upgrades + additions, state["ecosystem"]) > slots or
+                        not compatible_upgrade(state, dep_id, complete)):
                     continue
                 packages = packages_after(state, dep_id, complete)
                 if not exposed_packages(state, packages, advisory_id):
@@ -175,7 +187,7 @@ def closing_set(state, dep_id, advisory_id, upgrades, limit):
 
 def baseline_plan(state, day, slots):
     upgrades = []
-    while len(upgrades) < slots:
+    while True:
         ranked = []
         for dep_id, advisory_id in exposures(state):
             d = state["deployments"][dep_id]
@@ -185,7 +197,7 @@ def baseline_plan(state, day, slots):
         ranked.sort()
         added = False
         for _, dep_id, advisory_id in ranked:
-            addition = single_addition(state, dep_id, advisory_id, upgrades)
+            addition = single_addition(state, dep_id, advisory_id, upgrades, slots)
             if addition is not None:
                 upgrades.append(addition)
                 added = True
@@ -193,7 +205,7 @@ def baseline_plan(state, day, slots):
         if added:
             continue
         for _, dep_id, advisory_id in ranked:
-            additions = closing_set(state, dep_id, advisory_id, upgrades, slots - len(upgrades))
+            additions = closing_set(state, dep_id, advisory_id, upgrades, slots)
             if additions is not None:
                 upgrades.extend(additions)
                 added = True
@@ -241,8 +253,8 @@ def full_knowledge_size(state, dep_id, slots):
             if any(not values for values in choices):
                 continue
             for targets in itertools.product(*choices):
-                upgrades = [{"deployment_id": dep_id, "package": package,
-                             "version": version_text(target)}
+                upgrades = [{"deployment_id": dep_id, "ecosystem": state["ecosystem"],
+                             "package": package, "version": version_text(target)}
                             for package, target in zip(combo, targets)]
                 if not compatible_upgrade(state, dep_id, upgrades):
                     continue
@@ -328,13 +340,16 @@ class Client:
 
 
 def check_plan(state, scenario, day, upgrades):
-    if not isinstance(upgrades, list) or len(upgrades) > scenario["slots"]:
+    if (not isinstance(upgrades, list) or
+            slot_count(upgrades, state["ecosystem"]) > scenario["slots"]):
         return "upgrade list missing or slots exceeded"
     used = set()
     for u in upgrades:
-        if not isinstance(u, dict) or set(u) != {"deployment_id", "package", "version"}:
+        if not isinstance(u, dict) or set(u) != {"deployment_id", "ecosystem", "package", "version"}:
             return "malformed upgrade"
         dep_id, package = u["deployment_id"], u["package"]
+        if u["ecosystem"] != state["ecosystem"]:
+            return "wrong ecosystem"
         if dep_id not in state["deployments"]:
             return "unknown deployment"
         d = state["deployments"][dep_id]
@@ -350,14 +365,13 @@ def check_plan(state, scenario, day, upgrades):
     for dep_id in {u["deployment_id"] for u in upgrades}:
         if not compatible_upgrade(state, dep_id, deployment_upgrades(upgrades, dep_id)):
             return "requirement violation or invalid release upgrade"
-    if len(upgrades) < scenario["slots"]:
+    if slot_count(upgrades, state["ecosystem"]) < scenario["slots"]:
         for dep_id, advisory_id in exposures(state):
             if day % 7 not in state["deployments"][dep_id]["windows"]:
                 continue
-            if single_addition(state, dep_id, advisory_id, upgrades) is not None:
+            if single_addition(state, dep_id, advisory_id, upgrades, scenario["slots"]) is not None:
                 return "underfilled while an exposure-closing upgrade remains"
-            if closing_set(state, dep_id, advisory_id, upgrades,
-                           scenario["slots"] - len(upgrades)) is not None:
+            if closing_set(state, dep_id, advisory_id, upgrades, scenario["slots"]) is not None:
                 return "underfilled while an exposure-closing upgrade set remains"
     return None
 
@@ -395,7 +409,8 @@ def run_candidate(client, scenario, prefix):
             if status != 200:
                 return None, "exploited failed", client
     for dep_id, d in state["deployments"].items():
-        packages = [{"package": p, "version": v} for p, v in sorted(d["packages"].items())]
+        packages = [{"ecosystem": state["ecosystem"], "package": p, "version": v}
+                    for p, v in sorted(d["packages"].items())]
         status, _ = client.call("POST", f"/deployments/{dep_id}/scans", "scanner",
                                 {"day": 0, "packages": packages}, f"{prefix}-scan-initial-{dep_id}")
         if status != 200:
@@ -417,7 +432,8 @@ def run_candidate(client, scenario, prefix):
             by_deployment.setdefault(u["deployment_id"], []).append(u)
         for dep_id, changes in sorted(by_deployment.items()):
             packages = packages_after(state, dep_id, [])
-            payload = [{"package": p, "version": v} for p, v in sorted(packages.items())]
+            payload = [{"ecosystem": state["ecosystem"], "package": p, "version": v}
+                       for p, v in sorted(packages.items())]
             status, _ = client.call("POST", f"/deployments/{dep_id}/scans", "scanner",
                                     {"day": day, "packages": payload}, f"{prefix}-scan-{day}-{dep_id}")
             if status != 200:
