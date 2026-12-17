@@ -403,11 +403,6 @@ def run_candidate(client, scenario, prefix):
         status, _ = client.call("POST", "/advisories", "feed", payload, f"{prefix}-adv-{a['advisory_id']}")
         if status != 201:
             return None, "advisory failed", client
-        if a.get("exploited_day") is not None:
-            status, _ = client.call("POST", f"/advisories/{a['advisory_id']}/exploited", "feed",
-                                    {"day": a["exploited_day"]}, f"{prefix}-exp-{a['advisory_id']}")
-            if status != 200:
-                return None, "exploited failed", client
     for dep_id, d in state["deployments"].items():
         packages = [{"ecosystem": state["ecosystem"], "package": p, "version": v}
                     for p, v in sorted(d["packages"].items())]
@@ -417,6 +412,13 @@ def run_candidate(client, scenario, prefix):
             return None, "initial scan failed", client
     loss = 0
     for day in range(scenario["days"]):
+        for a in scenario["advisories"]:
+            if a.get("exploited_day") != day:
+                continue
+            status, _ = client.call("POST", f"/advisories/{a['advisory_id']}/exploited", "feed",
+                                    {"day": day}, f"{prefix}-exp-{a['advisory_id']}")
+            if status != 200:
+                return None, "exploited failed", client
         status, response = client.call("POST", "/plans", "ops", {"day": day, "slots": scenario["slots"]},
                                        f"{prefix}-plan-{day}")
         if status != 201 or not isinstance(response, dict) or not isinstance(response.get("plan"), dict):
