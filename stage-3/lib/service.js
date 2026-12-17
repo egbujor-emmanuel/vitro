@@ -822,6 +822,9 @@ function convertStage2Document(body) {
     }
   }
   st.as_of_min = st.highest_day;
+  st.initial = JSON.parse(JSON.stringify(st));
+  st.initial.history = [];
+  st.initial.initial = null;
   return st;
 }
 
