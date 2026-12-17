@@ -155,6 +155,8 @@ jobs:
           cd /workspaces/vitro
           # A job's log is unreadable until the job ends, so each tick also force-pushes one
           # STATUS.txt (autopilot state, tick, the room's latest posts) to the factory-status branch.
+          # The token travels in a header, so no URL in this file carries a credential.
+          STATUS_AUTH="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STATUS_TOKEN" | base64 -w0)"
           mkdir -p /tmp/status && git -C /tmp/status init -q && git -C /tmp/status checkout -q --orphan factory-status
           git -C /tmp/status config user.name factory-host; git -C /tmp/status config user.email factory-host@users.noreply.github.com
           status() {
@@ -180,7 +182,7 @@ jobs:
             ) > /tmp/status/STATUS.txt 2>&1
             git -C /tmp/status add STATUS.txt && git -C /tmp/status commit -qm status --amend --allow-empty 2>/dev/null \
               || git -C /tmp/status commit -qm status
-            git -C /tmp/status push -qf "https://x-access-token:$STATUS_TOKEN@github.com/$GITHUB_REPOSITORY" factory-status || true
+            git -C /tmp/status -c http.extraheader="$STATUS_AUTH" push -qf "https://github.com/$GITHUB_REPOSITORY" factory-status || true
           }
           # Seat models come from the mandates at every shift start, not only when a stage opens,
           # so a model change reaches the live stage at the next shift. Each room thread also gets
@@ -194,7 +196,7 @@ jobs:
             out=$(timeout 120 bash tools/ops/tick.sh 2>&1 || true)
             echo "$(date -u +%T) $(echo "$out" | head -3 | tr '\n' ' ' | cut -c1-200)"
             # operator control channel: commands on the factory-control branch, each id runs once
-            if git -C /tmp/status fetch -q "https://x-access-token:$STATUS_TOKEN@github.com/$GITHUB_REPOSITORY" factory-control 2>/dev/null \
+            if git -C /tmp/status -c http.extraheader="$STATUS_AUTH" fetch -q "https://github.com/$GITHUB_REPOSITORY" factory-control 2>/dev/null \
                && git -C /tmp/status show FETCH_HEAD:CONTROL.txt > /tmp/control.txt 2>/dev/null; then
               timeout 900 bash tools/ops/control.sh /tmp/control.txt /workspaces/band-work/ops/control.done >> /tmp/control.out 2>&1
             fi
