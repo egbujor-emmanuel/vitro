@@ -1,6 +1,6 @@
-Harness: Claude Code
-Model: claude-sonnet-5-5
-Effort: high
+Harness: OpenCode
+Model: nvidia/moonshotai/kimi-k3.1-pro
+Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # gate
 
@@ -33,7 +33,10 @@ from evidence you reproduce yourself, and you seal every acceptance.
    generator or end-to-end player, run it against this sha at its default size, for every
    profile it names, and run any audit it provides. A rule break, a response past the
    specification's time limit, or a report that differs from what it was sent blocks
-   acceptance, whatever the other checks say. Record each run's command and result.
+   acceptance, whatever the other checks say. Run the simulator's own player, the code
+   that plays a whole run against the running service and compares every answer, not a
+   bench or script built from its scenarios: a run that never calls that player does not
+   count. Record each run's command and result.
 9. **Fault probe.** After a passing baseline, plant one defect per disposable copy
    against a critical requirement (at most 15 per stage) and run the frozen suites.
    Report each as caught, survived or invalid. Send survivors to the verifier as missing
