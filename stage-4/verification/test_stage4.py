@@ -370,6 +370,48 @@ class Stage4(Stage3):
                 (deployment["packages"][0]["package"], deployment["packages"][0]["version"]))
             self.assertEqual(5, deployment["last_scan_day"])
 
+    def test_l1_stale_or_malformed_export_hash_rejected_without_state_change(self):
+        before = self.expect(call("GET", "/_test/export"), 200)
+        for label, mutate in (
+            ("stale", lambda document: document.update(ops_token="attacker-ops")),
+            ("malformed", lambda document: document.update(exportHash="not-a-hash")),
+        ):
+            with self.subTest(label=label):
+                document = copy.deepcopy(before)
+                mutate(document)
+                self.invalid(call("POST", "/_test/import", body=document))
+                self.assertEqual(before, self.expect(call("GET", "/_test/export"), 200))
+                self.assertEqual(401, call("GET", "/summary", token="attacker-ops")[0])
+
+    def test_l13_day0_plan_upgrade_has_exact_plain_schema(self):
+        package, _ = self.fixture(day=0)
+        upgrades = self.plan(day=0, slots=1)
+        self.assertEqual([{"deployment_id": "d1", "package": package, "version": "2.0.0"}], upgrades)
+
+    def test_l13_planner_finds_compatible_two_upgrade_closing_bundle(self):
+        self.release("lib", "1.0.0")
+        self.release("app", "1.0.0", requires=[
+            {"package": "lib", "range": {"introduced": None, "fixed": "2.0.0"}}])
+        for patch in range(71):
+            self.release("lib", f"2.0.{patch}")
+        self.release("app", "2.0.0", requires=[
+            {"package": "lib", "range": {"introduced": "2.0.70", "fixed": "2.0.71"}}])
+        self.scan("d1", [
+            {"package": "lib", "version": "1.0.0"},
+            {"package": "app", "version": "1.0.0"}], day=0)
+        self.advisory("lib", "1.0.0", "2.0.0", day=0, advisory_id="lib-a")
+
+        upgrades = self.plan(day=1, slots=2)
+        self.assertEqual(2, len(upgrades), upgrades)
+        self.assertEqual({("app", "2.0.0"), ("lib", "2.0.70")},
+                         {(upgrade["package"], upgrade["version"]) for upgrade in upgrades})
+        self.assertEqual({"d1"}, {upgrade["deployment_id"] for upgrade in upgrades})
+        self.scan("d1", [
+            {"package": "app", "version": "2.0.0"},
+            {"package": "lib", "version": "2.0.70"}], day=1)
+        self.assertEqual([], [row for row in self.exposures("?as_of=1")
+                              if row["advisory_id"] == "lib-a"])
+
     def test_l13_default_size_quarters_meet_request_limit(self):
         world_dir = os.environ.get("EXPOSURE_WORLD_DIR",
             "/workspaces/starfield-buildathon-2026/challenges/exposure/test")
