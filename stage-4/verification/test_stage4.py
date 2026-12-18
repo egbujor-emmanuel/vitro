@@ -386,7 +386,8 @@ class Stage4(Stage3):
     def test_l13_day0_plan_upgrade_has_exact_plain_schema(self):
         package, _ = self.fixture(day=0)
         upgrades = self.plan(day=0, slots=1)
-        self.assertEqual([{"deployment_id": "d1", "package": package, "version": "2.0.0"}], upgrades)
+        self.assertEqual([{"deployment_id": "d1", "ecosystem": "plain",
+                           "package": package, "version": "2.0.0"}], upgrades)
 
     def test_l13_planner_finds_compatible_two_upgrade_closing_bundle(self):
         self.release("lib", "1.0.0")
