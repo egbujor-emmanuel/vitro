@@ -44,6 +44,73 @@
       "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":1,"windows":[0,4],"packages":{"libz":"1.5.0"}}],
       "releases": {"libz":["1.5.0","1.6.0","1.8.0"]},
       "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":"1.0.0","fixed":"1.6.0"},{"introduced":"1.7.0","fixed":"1.8.0"}],"severity":85,"likelihood":250}]
+    },
+    {
+      "name": "simultaneous-three-package-close",
+      "slots": 3,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":3,"windows":[0,6],"packages":{"api":"1.0.0","libz":"1.0.0","worker":"1.0.0"}}],
+      "releases": {"api":["1.0.0","2.0.0"],"libz":["1.0.0","1.1.0","2.0.0"],"worker":["1.0.0","2.0.0"]},
+      "requirements": {
+        "api": {"1.0.0":[{"package":"libz","range":{"introduced":null,"fixed":"1.1.0"}}],"2.0.0":[{"package":"libz","range":{"introduced":"1.1.0","fixed":null}}]},
+        "worker": {"1.0.0":[{"package":"libz","range":{"introduced":null,"fixed":"1.1.0"}}],"2.0.0":[{"package":"libz","range":{"introduced":"1.1.0","fixed":"2.0.0"}}]}
+      },
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":null,"fixed":"1.1.0"}],"severity":80,"likelihood":400}]
+    },
+    {
+      "name": "closing-set-two-upgrades",
+      "slots": 2,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":2,"windows":[0,6],"packages":{"api":"1.0.0","libz":"1.0.0"}}],
+      "releases": {"api":["1.0.0","2.0.0"],"libz":["1.0.0","1.1.0"]},
+      "requirements": {"api":{"1.0.0":[{"package":"libz","range":{"introduced":null,"fixed":"1.1.0"}}],"2.0.0":[{"package":"libz","range":{"introduced":"1.1.0","fixed":null}}]}},
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":null,"fixed":"1.1.0"}],"severity":65,"likelihood":300}]
+    },
+    {
+      "name": "accepted-plain-small",
+      "days": 3,
+      "slots": 1,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":5,"windows":[0],"packages":{"libz":"1.0.0"}}],
+      "releases": {"libz":["1.0.0","1.1.0"]},
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":null,"fixed":"1.1.0"}],"severity":100,"likelihood":1000,"exploited_day":0}],
+      "acceptances": [{"deployment_id":"d1","advisory_id":"A1","from":0,"until":2,"day":0}]
+    },
+    {
+      "name": "accepted-wren",
+      "ecosystem": "wren",
+      "slots": 1,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":4,"windows":[0],"packages":{"libz":"1.0.0-rc.1"}}],
+      "releases": {"libz":["1.0.0-rc.1","1.0.0","1.1.0"]},
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":null,"fixed":"1.0.0"}],"severity":90,"likelihood":800}],
+      "acceptances": [{"deployment_id":"d1","advisory_id":"A1","from":0,"until":89,"day":0}]
+    },
+    {
+      "name": "accepted-heron",
+      "ecosystem": "heron",
+      "slots": 1,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":3,"windows":[0],"packages":{"libz":"2.0rc1"}}],
+      "releases": {"libz":["2.0rc1","2.0","2.0.post1"]},
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":null,"fixed":"2.0"}],"severity":75,"likelihood":500}],
+      "acceptances": [{"deployment_id":"d1","advisory_id":"A1","from":0,"until":89,"day":0}]
+    },
+    {
+      "name": "accepted-crane",
+      "ecosystem": "crane",
+      "slots": 1,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":2,"windows":[0],"packages":{"libz":"1.2~rc1"}}],
+      "releases": {"libz":["1.2~rc1","1.2","1.2-1"]},
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":null,"fixed":"1.2"}],"severity":65,"likelihood":300}],
+      "acceptances": [{"deployment_id":"d1","advisory_id":"A1","from":0,"until":89,"day":0}]
+    },
+    {
+      "name": "accepted-partial-and-yanked",
+      "slots": 2,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":3,"windows":[0,1],"packages":{"libz":"1.0.0"}}],
+      "releases": {"libz":["1.0.0","1.1.0","1.2.0"]},
+      "yanks": ["1.1.0"],
+      "advisories": [
+        {"advisory_id":"A-accepted","package":"libz","ranges":[{"introduced":null,"fixed":"1.2.0"}],"severity":40,"likelihood":100},
+        {"advisory_id":"A-open","package":"libz","ranges":[{"introduced":null,"fixed":"1.1.0"}],"severity":95,"likelihood":900}
+      ],
+      "acceptances": [{"deployment_id":"d1","advisory_id":"A-accepted","from":0,"until":89,"day":0}]
     }
   ]
 }
