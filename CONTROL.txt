@@ -289,3 +289,6 @@
 289 resume coordinator
 290 dlog coordinator
 291 resume verifier
+292 bhelp
+293 bhelp runtime
+294 bhelp agent
