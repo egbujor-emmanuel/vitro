@@ -287,3 +287,5 @@
 287 rhelp
 288 newconv coordinator
 289 resume coordinator
+290 dlog coordinator
+291 resume verifier
