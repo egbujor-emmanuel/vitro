@@ -261,3 +261,6 @@
 261 killrt builder-2
 262 resume builder-2
 263 update
+264 dlog message
+265 repo
+266 nvbench
