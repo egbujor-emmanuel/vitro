@@ -303,3 +303,7 @@
 303 update
 304 jamfind coordinator
 305 lastpost builder-2
+306 resume verifier
+307 resume gate
+308 resume measurer
+309 resume auditor
