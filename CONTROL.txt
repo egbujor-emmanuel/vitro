@@ -300,3 +300,4 @@
 300 brt workspace-recovery coordinator --runtime-session 4c062a90-6813-46f8-9408-b7ccded4b202
 301 update
 302 jamfind coordinator
+303 update
