@@ -328,3 +328,7 @@
 330 brt host-restart coordinator
 331 sessions coordinator
 332 bhelp agent
+333 brt continuity-recovery coordinator --runtime-session 0e59d937-57e9-4f62-a6fc-9e64cb2008ab
+334 brt workspace-recovery coordinator --runtime-session 0e59d937-57e9-4f62-a6fc-9e64cb2008ab
+335 brt workspace-recovery-retry coordinator -h
+336 brt continuity-start-fresh coordinator -h
