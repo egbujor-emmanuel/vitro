@@ -1,6 +1,6 @@
 'use strict';
 
-const crypto = require('crypto');
+const store = require('./store');
 const { parseVersion, cmpVersion, versionInRange, NAME_RE, ID_RE } = require('./versions');
 
 const FMT = 'exposure-stage1-v1';
@@ -211,62 +211,55 @@ function computePlan(state, day, slots) {
     const dep = state.deployments[depId];
     if (dep.windows.includes(((day % 7) + 7) % 7)) eligible[depId] = dep;
   }
-  const candidates = [];
-  for (const exp of state.exposures) {
-    if (exp.closed_day !== null) continue;
-    const dep = eligible[exp.deployment_id];
-    if (!dep) continue;
-    const running = dep.packages[exp.package];
-    if (running === undefined) continue;
-    const runningV = parseVersion(running);
-    const adv = state.advisories[exp.advisory_id];
-    // closable: some released version newer than running lies outside every range
-    const rel = state.releases[exp.package] || {};
-    let closable = false;
-    for (const v of Object.keys(rel)) {
-      const pv = parseVersion(v);
-      if (cmpVersion(pv, runningV) > 0) {
-        let outside = true;
-        for (const r of adv.ranges) {
-          if (inRangeParsed(r, pv)) { outside = false; break; }
+  const choices = [];
+  for (const depId of Object.keys(eligible)) {
+    const dep = eligible[depId];
+    const exposuresByPackage = {};
+    for (const exp of state.exposures) {
+      if (exp.closed_day !== null || exp.deployment_id !== depId) continue;
+      if (!exposuresByPackage[exp.package]) exposuresByPackage[exp.package] = [];
+      exposuresByPackage[exp.package].push(exp);
+    }
+    for (const pkg of Object.keys(exposuresByPackage)) {
+      const running = dep.packages[pkg];
+      if (running === undefined) continue;
+      const runningV = parseVersion(running);
+      const rel = state.releases[pkg] || {};
+      let best = null;
+      for (const version of Object.keys(rel)) {
+        const pv = parseVersion(version);
+        if (cmpVersion(pv, runningV) <= 0) continue;
+        let benefit = 0;
+        for (const exp of exposuresByPackage[pkg]) {
+          const adv = state.advisories[exp.advisory_id];
+          let closes = true;
+          for (const r of adv.ranges) {
+            if (inRangeParsed(r, pv)) { closes = false; break; }
+          }
+          if (closes) benefit += weightOf(exp, dep, adv, day);
         }
-        if (outside) { closable = true; break; }
+        if (benefit === 0) continue;
+        const candidate = { deployment_id: depId, package: pkg, version, benefit };
+        if (best === null || candidate.benefit > best.benefit ||
+            (candidate.benefit === best.benefit && cmpVersion(pv, parseVersion(best.version)) > 0)) {
+          best = candidate;
+        }
       }
+      if (best !== null) choices.push(best);
     }
-    if (!closable) continue;
-    candidates.push({ exp, dep, adv, weight: weightOf(exp, dep, adv, day) });
   }
-  candidates.sort((a, b) => {
-    if (a.weight !== b.weight) return b.weight - a.weight;
-    if (a.exp.deployment_id !== b.exp.deployment_id) {
-      return a.exp.deployment_id < b.exp.deployment_id ? -1 : 1;
-    }
-    return a.exp.advisory_id < b.exp.advisory_id ? -1 : 1;
+  choices.sort((a, b) => {
+    if (a.benefit !== b.benefit) return b.benefit - a.benefit;
+    if (a.deployment_id !== b.deployment_id) return a.deployment_id < b.deployment_id ? -1 : 1;
+    return a.package < b.package ? -1 : 1;
   });
   const upgrades = [];
   const have = new Set();
-  for (const c of candidates) {
+  for (const action of choices) {
     if (upgrades.length >= slots) break;
-    const key = c.exp.deployment_id + '|' + c.exp.package;
+    const key = action.deployment_id + '|' + action.package;
     if (have.has(key)) continue;
-    const runningV = parseVersion(c.dep.packages[c.exp.package]);
-    const rel = state.releases[c.exp.package] || {};
-    const options = Object.keys(rel)
-      .filter((v) => {
-        const pv = parseVersion(v);
-        if (cmpVersion(pv, runningV) <= 0) return false;
-        for (const r of c.adv.ranges) {
-          if (inRangeParsed(r, pv)) return false;
-        }
-        return true;
-      })
-      .sort((a, b) => {
-        const d = rel[a] - rel[b];
-        if (d !== 0) return d;
-        return cmpVersion(parseVersion(a), parseVersion(b));
-      });
-    if (options.length === 0) continue;
-    upgrades.push({ deployment_id: c.exp.deployment_id, package: c.exp.package, version: options[0] });
+    upgrades.push({ deployment_id: action.deployment_id, package: action.package, version: action.version });
     have.add(key);
   }
   upgrades.sort((a, b) => {
@@ -404,7 +397,7 @@ function importRange(r) {
 function validateServiceDocument(st) {
   if (!isMap(st)) return null;
   if (!exactKeys(st, ['fmt', 'applied_seq', 'highest_day', 'feed_token', 'scanner_token', 'ops_token',
-    'teams', 'deployments', 'releases', 'advisories', 'plans', 'exposures', 'used_tokens', 'idempotency', 'pkgIndex', 'exportHash'])) {
+    'teams', 'deployments', 'releases', 'advisories', 'plans', 'exposures', 'used_tokens', 'idempotency', 'pkgIndex', 'exportMac'])) {
     return null;
   }
   if (st.fmt !== FMT) return null;
@@ -540,10 +533,10 @@ function validateServiceDocument(st) {
 
 function doImport(body) {
   if (!validateServiceDocument(body)) return fail('not a service document');
-  // Verify export integrity hash
-  if (!body.exportHash) return fail('missing export integrity hash');
-  const computedHash = computeExportHash(body);
-  if (computedHash !== body.exportHash) return fail('export integrity check failed');
+  if (!body.exportMac) return fail('missing export integrity MAC');
+  if (!store.verifyHmacHex(exportMacPayload(body), body.exportMac)) {
+    return fail('export integrity check failed');
+  }
   
   const copy = JSON.parse(JSON.stringify(body));
   copy.applied_seq = 0;
@@ -564,8 +557,7 @@ function doImport(body) {
       copy.exposureIndex[exp.deployment_id][exp.advisory_id] = i;
     }
   }
-  // Remove the hash from the stored state (it's recomputed on export)
-  delete copy.exportHash;
+  delete copy.exportMac;
   return { status: 204, body: null, replaceState: copy, replacePersist: true };
 }
 
@@ -893,42 +885,38 @@ function handleSummary(state) {
   };
 }
 
-// Compute canonical hash of export document for integrity verification
-function computeExportHash(st) {
-  // Create canonical representation excluding runtime-only fields and hash itself
-  function cloneForHash(obj) {
+function exportMacPayload(st) {
+  function cloneForMac(obj) {
     if (obj === null || typeof obj !== 'object') return obj;
     if (obj instanceof Set) return Array.from(obj).sort();
-    if (Array.isArray(obj)) return obj.map(cloneForHash);
+    if (Array.isArray(obj)) return obj.map(cloneForMac);
     const cloned = {};
     for (const k of Object.keys(obj).sort()) {
-      // Skip runtime-only indexes and the hash field itself
-      if (k === 'exposureIndex' || k === 'exportHash') continue;
-      cloned[k] = cloneForHash(obj[k]);
+      if (k === 'exposureIndex' || k === 'exportMac' || k === 'exportHash') continue;
+      cloned[k] = cloneForMac(obj[k]);
+    }
+    if (cloned.pkgIndex) {
+      for (const pkg of Object.keys(cloned.pkgIndex)) cloned.pkgIndex[pkg] = cloned.pkgIndex[pkg].slice().sort();
     }
     return cloned;
   }
-  const canonical = cloneForHash(st);
-  return crypto.createHash('sha256').update(JSON.stringify(canonical)).digest('hex');
+  return JSON.stringify(cloneForMac(st));
 }
 
 function serializeStateForExport(state) {
-  // Deep clone with Sets converted to arrays, excluding runtime-only fields
   function cloneWithSets(obj) {
     if (obj === null || typeof obj !== 'object') return obj;
     if (obj instanceof Set) return Array.from(obj);
     if (Array.isArray(obj)) return obj.map(cloneWithSets);
     const cloned = {};
     for (const k of Object.keys(obj)) {
-      // Skip runtime-only indexes
       if (k === 'exposureIndex') continue;
       cloned[k] = cloneWithSets(obj[k]);
     }
     return cloned;
   }
   const exported = cloneWithSets(state);
-  // Add integrity hash computed from the exported form
-  exported.exportHash = computeExportHash(exported);
+  exported.exportMac = store.hmacHex(exportMacPayload(exported));
   return exported;
 }
 

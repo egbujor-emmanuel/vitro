@@ -1,4 +1,5 @@
 import copy
+import hashlib
 import json
 import unittest
 
@@ -98,6 +99,19 @@ class RetryTransferAndScaleTests(APITest):
                           "feed-secret")
         self.assert_error(stale, 409, "stale_time")
 
+    @covers("L7", "L21")
+    def test_immediate_kill_after_every_acknowledgement_is_durable(self):
+        for trial in range(20):
+            body = {"package": f"durable-{trial}", "version": "1.0.0", "day": trial}
+            key = self.key(f"immediate-{trial}")
+            first = self.post("/releases", body, "feed-secret", key=key)
+            self.assert_status(first, 201)
+            self.restart(abrupt=True)
+            replay = self.post("/releases", body, "feed-secret", key=key)
+            self.assertEqual((first[0], first[1]), (replay[0], replay[1]))
+            duplicate = self.post("/releases", body, "feed-secret")
+            self.assert_error(duplicate, 409, "already_released")
+
     @covers("L21", "L23")
     def test_fifty_concurrent_identical_replays_are_all_or_nothing(self):
         body = {"package": "libz", "version": "1.0.0", "day": 0}
@@ -136,6 +150,7 @@ class RetryTransferAndScaleTests(APITest):
                   "ops-secret", expected=200)
         exported = self.assert_status(self.request("GET", "/_test/export"), 200)
         self.assertIsInstance(exported, dict)
+        self.restart(abrupt=True)
         self.reset()
         imported = self.request("POST", "/_test/import", body=exported, timeout=10.0)
         self.assertEqual(204, imported[0], imported[1])
@@ -162,8 +177,15 @@ class RetryTransferAndScaleTests(APITest):
 
     @covers("L22")
     def test_foreign_or_modified_import_is_atomic_422(self):
-        self.release(day=4)
+        self.release(day=0)
+        self.advisory(day=0, severity=50)
+        self.scan(day=1)
+        self.post("/deployments/d1/changes", {"day": 2, "criticality": 5},
+                  "ops-secret", expected=200)
+        self.plan(day=3, slots=1)
         exported = self.assert_status(self.request("GET", "/_test/export"), 200)
+        self.assertEqual(204, self.request("POST", "/_test/import", body=exported,
+                                           timeout=10.0)[0])
         foreign = [None, {}, [], {"teams": []}, "not a service document"]
         modified = copy.deepcopy(exported)
         modified["not_produced_by_service"] = True
@@ -173,6 +195,71 @@ class RetryTransferAndScaleTests(APITest):
                 response = self.request("POST", "/_test/import", body=document, timeout=10.0)
                 self.assert_error(response, 422, "validation_failed")
                 self.assertEqual(exported, self.assert_status(self.request("GET", "/_test/export"), 200))
+
+        mutations = []
+        for key in exported:
+            document = copy.deepcopy(exported)
+            del document[key]
+            mutations.append((f"remove top-level {key}", document))
+
+        def collect_mutations(value, path=()):
+            if isinstance(value, dict):
+                for key, child in value.items():
+                    collect_mutations(child, path + (key,))
+                return
+            if isinstance(value, list):
+                if value:
+                    document = copy.deepcopy(exported)
+                    target = document
+                    for part in path[:-1]:
+                        target = target[part]
+                    target[path[-1]] = []
+                    mutations.append((f"clear {path}", document))
+                for index, child in enumerate(value):
+                    collect_mutations(child, path + (index,))
+                return
+            if isinstance(value, bool):
+                replacement = not value
+            elif isinstance(value, int):
+                replacement = value + 1
+            elif isinstance(value, float):
+                replacement = value + 0.5
+            elif value is None:
+                replacement = "tampered"
+            else:
+                replacement = str(value) + "-tampered"
+            document = copy.deepcopy(exported)
+            target = document
+            for part in path[:-1]:
+                target = target[part]
+            target[path[-1]] = replacement
+            mutations.append((f"change {path}", document))
+
+        collect_mutations(exported)
+        self.assertGreater(len(mutations), 20)
+        for label, document in mutations:
+            with self.subTest(mutation=label):
+                response = self.request("POST", "/_test/import", body=document, timeout=10.0)
+                self.assert_error(response, 422, "validation_failed")
+                self.assertEqual(exported, self.assert_status(self.request("GET", "/_test/export"), 200))
+        if "exportHash" in exported:
+            forged = copy.deepcopy(exported)
+            forged["highest_day"] += 1
+
+            def canonical(value):
+                if isinstance(value, dict):
+                    return {key: canonical(child) for key, child in value.items()
+                            if key not in ("exposureIndex", "exportHash")}
+                if isinstance(value, list):
+                    return [canonical(child) for child in value]
+                return value
+
+            encoded = json.dumps(canonical(forged), sort_keys=True,
+                                 separators=(",", ":"), ensure_ascii=False).encode()
+            forged["exportHash"] = hashlib.sha256(encoded).hexdigest()
+            response = self.request("POST", "/_test/import", body=forged, timeout=10.0)
+            self.assert_error(response, 422, "validation_failed")
+            self.assertEqual(exported, self.assert_status(self.request("GET", "/_test/export"), 200))
         malformed = self.request("POST", "/_test/import", raw=b"{", headers={"Content-Type": "application/json"},
                                  timeout=10.0)
         self.assert_error(malformed, 422, "validation_failed")
