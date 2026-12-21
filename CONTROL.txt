@@ -307,3 +307,5 @@
 307 resume gate
 308 resume measurer
 309 resume auditor
+310 bhelp permissions
+311 bhelp permissions list
