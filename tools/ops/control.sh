@@ -84,6 +84,11 @@ while read -r id cmd seat arg rest; do
       timeout 60 band runtime settings --as "$OWNER/$seat" --host-session "default-$ROOM" 2>&1 | grep -viE "key|token|secret" | head -25
       timeout 60 band runtime policy --as "$OWNER/$seat" --host-session "default-$ROOM" 2>&1 | grep -viE "key|token|secret" | head -15
       timeout 30 band runtime settings -h 2>&1 | grep -iE "permission|mode" | head -8 ;;
+    brt)
+      # band runtime <sub> for one seat, e.g. "brt continuity-recovery coordinator" (read-only
+      # inspection or recovery of a seat's runtime host; never posts to the room)
+      seat_ok "$arg" || continue
+      timeout 300 band runtime "$seat" --as "$OWNER/$arg" $rest 2>&1 | grep -v -iE "token|secret|credential" | head -40 ;;
     bhelp)
       # help for any band subcommand, e.g. "bhelp room messages"
       timeout 30 band ${seat:-} ${arg:-} -h 2>&1 | head -40 ;;
