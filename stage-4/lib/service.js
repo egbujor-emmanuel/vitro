@@ -1,7 +1,18 @@
 'use strict';
 
 const crypto = require('crypto');
-const { parseVersion, cmpVersion, versionInRange, NAME_RE, ID_RE, validEcosystem, ecosystemOf } = require('./versions');
+const { parseVersion: parseVersionUncached, cmpVersion, versionInRange, NAME_RE, ID_RE, validEcosystem, ecosystemOf } = require('./versions');
+
+const parsedVersions = new Map();
+function parseVersion(text, ecosystem) {
+  if (typeof text !== 'string') return parseVersionUncached(text, ecosystem);
+  const key = ecosystemOf(ecosystem) + '|' + text;
+  if (parsedVersions.has(key)) return parsedVersions.get(key);
+  const parsed = parseVersionUncached(text, ecosystem);
+  if (parsedVersions.size >= 10000) parsedVersions.clear();
+  parsedVersions.set(key, parsed);
+  return parsed;
+}
 
 const FMT = 'exposure-stage4-v1';
 const STAGE3_FMT = 'exposure-stage3-v1';
@@ -153,7 +164,7 @@ function deploymentView(dep) {
 function handleDeployment(state, caller, depId, asOfValue) {
   const check = validateAsOf(state, asOfValue);
   if (check.fail) return check;
-  const st = check.value === undefined ? state : historicalState(state, check.value);
+  const st = check.value === undefined ? state : historicalState(state, check.value, undefined, depId);
   const dep = st.deployments[depId];
   if (!dep) return { status: 404, body: err('not_found', 'unknown deployment') };
   if (caller.kind === 'team' && dep.team_id !== caller.team_id) return { status: 404, body: err('not_found', 'unknown deployment') };
@@ -348,7 +359,13 @@ function applyHistoricalEvent(state, event) {
       applyAcceptance(state, event.parsed);
     }
   }
-  else if (event.name === 'scans') applyScan(state, state.deployments[event.depId], event.parsed);
+  else if (event.name === 'scans') {
+    // History contains refused writes too. Replay only accepted scans, and do
+    // not reapply release chronology: a late scan can precede its release's day.
+    if (event.status === undefined || event.status === 200) {
+      applyScan(state, state.deployments[event.depId], event.parsed, true);
+    }
+  }
   else if (event.name === 'changes') applyChanges(state, state.deployments[event.depId], event.parsed);
   else if (event.name === 'plans') applyPlans(state, event.parsed);
   else if (event.name === 'yanks') applyYanks(state, event.parsed);
@@ -356,10 +373,22 @@ function applyHistoricalEvent(state, event) {
   if (event.parsed && event.parsed.day > state.highest_day) state.highest_day = event.parsed.day;
 }
 
-function historicalState(state, asOf, known) {
+const historicalCache = new WeakMap();
+
+function historicalState(state, asOf, known, onlyDeployment) {
   if (!state.initial) return state;
+  let cache = historicalCache.get(state);
+  if (!cache) {
+    cache = new Map();
+    historicalCache.set(state, cache);
+  }
+  const cacheKey = state.history.length + '|' + asOf + '|' + known + '|' + onlyDeployment;
+  if (cache.has(cacheKey)) return cache.get(cacheKey);
   const st = JSON.parse(JSON.stringify(state.initial));
   st.fmt = FMT;
+  if (onlyDeployment !== undefined) {
+    st.deployments = { [onlyDeployment]: st.deployments[onlyDeployment] };
+  }
   st.acceptances = [];
   st.exposureIndex = {};
   st.releaseRequires = {};
@@ -371,20 +400,43 @@ function historicalState(state, asOf, known) {
   const events = orderedHistory(state, known);
   for (const event of events) {
     const effectiveDay = event.name === 'exploited' && event.parsed.since !== undefined ? event.parsed.since : event.day;
-    if (effectiveDay <= asOf && !['plans', 'yanks', 'freezes'].includes(event.name)) applyHistoricalEvent(st, event);
+    if (effectiveDay <= asOf && !['plans', 'yanks', 'freezes'].includes(event.name) &&
+        (onlyDeployment === undefined || !['scans', 'changes'].includes(event.name) || event.depId === onlyDeployment)) {
+      applyHistoricalEvent(st, event);
+    }
   }
   st.highest_day = asOf;
+  if (cache.size >= 256) cache.delete(cache.keys().next().value);
+  cache.set(cacheKey, st);
   return st;
 }
 
 function recalculateCurrent(state) {
   if (!state.initial) return;
+  const last = state.history && state.history[state.history.length - 1];
+  if (last && last.name === 'scans' && last.status === 200 && last.day < state.highest_day &&
+      state.deployments[last.depId]) {
+    // A late scan changes only its deployment. Replaying every scan and every
+    // advisory against the whole fleet made each late scan increasingly slow.
+    const current = historicalState(state, state.highest_day, undefined, last.depId);
+    state.deployments[last.depId] = JSON.parse(JSON.stringify(current.deployments[last.depId]));
+    const replacement = current.exposures.map(e => JSON.parse(JSON.stringify(e)));
+    state.exposures = state.exposures.filter(e => e.deployment_id !== last.depId).concat(replacement);
+    state.exposureIndex = {};
+    for (let i = 0; i < state.exposures.length; i++) {
+      const exp = state.exposures[i];
+      if (exp.closed_day !== null) continue;
+      if (!state.exposureIndex[exp.deployment_id]) state.exposureIndex[exp.deployment_id] = {};
+      state.exposureIndex[exp.deployment_id][exp.advisory_id] = i;
+    }
+    return;
+  }
   const current = historicalState(state, state.highest_day);
   for (const key of ['teams', 'deployments', 'releases', 'advisories',
     'exposures', 'acceptances', 'used_tokens', 'pkgIndex', 'releaseRequires']) {
-    state[key] = current[key];
+    state[key] = JSON.parse(JSON.stringify(current[key]));
   }
-  state.exposureIndex = current.exposureIndex;
+  state.exposureIndex = JSON.parse(JSON.stringify(current.exposureIndex));
 }
 
 function validateAsOf(state, value) {
@@ -431,69 +483,168 @@ function planSlotKeys(upgrades) {
   return new Set(upgrades.map(u => slotKeyFor(u, u.ecosystem)));
 }
 
-function findClosingBundle(state, dep, exp, current, slots) {
+function findClosingBundle(state, dep, exp, current, slots, cache) {
   const adv = state.advisories[exp.advisory_id];
   const running = dep.packages.find(p => p.ecosystem === adv.ecosystem && p.package === adv.package);
   if (!running) return null;
   const planned = current.filter(u => u.deployment_id === dep.deployment_id);
-  const choices = [];
-  for (const p of dep.packages) {
-    if (planned.some(u => u.ecosystem === p.ecosystem && u.package === p.package)) continue;
-    const releases = state.releases[p.ecosystem] && state.releases[p.ecosystem][p.package];
-    if (!releases) continue;
-    const pv = parseVersion(p.version, p.ecosystem);
-    const versions = [];
-    for (const text of Object.keys(releases)) {
-      const vv = parseVersion(text, p.ecosystem);
-      if (!vv || cmpVersion(vv, pv, p.ecosystem) <= 0) continue;
-      const yanks = state.yanks[p.ecosystem + '|' + p.package] || [];
-      if (yanks.some(y => cmpVersion(vv, y.v, p.ecosystem) === 0)) continue;
-      versions.push(text);
-    }
-    versions.sort((a, b) => cmpVersion(parseVersion(a, p.ecosystem), parseVersion(b, p.ecosystem), p.ecosystem));
-    if (versions.length) choices.push({ ecosystem: p.ecosystem, package: p.package, versions });
+  const bundleKey = dep.deployment_id + '|' + exp.advisory_id + '|' + stableStringify(planned);
+  if (cache && cache.bundles.has(bundleKey)) {
+    const cached = cache.bundles.get(bundleKey);
+    if (!cached || planSlotKeys(current.concat(cached)).size <= slots) return cached;
   }
-  choices.sort((a, b) => {
-    if (a.ecosystem === adv.ecosystem && a.package === adv.package) return -1;
-    if (b.ecosystem === adv.ecosystem && b.package === adv.package) return 1;
-    return packageOrder(a, b);
-  });
-  const selected = [];
+  const choicesByPackage = new Map();
+  function addChoice(p) {
+    const key = p.ecosystem + '|' + p.package;
+    if (choicesByPackage.has(key) || planned.some(u => u.ecosystem === p.ecosystem && u.package === p.package)) return;
+    const packageKey = key + '|' + p.version;
+    let versions = cache && cache.versions.get(packageKey);
+    if (!versions) {
+      versions = [];
+      const releases = state.releases[p.ecosystem] && state.releases[p.ecosystem][p.package];
+      if (releases) {
+        const pv = parseVersion(p.version, p.ecosystem);
+        const yanks = state.yanks[key] || [];
+        for (const text of Object.keys(releases)) {
+          const vv = parseVersion(text, p.ecosystem);
+          if (!vv || cmpVersion(vv, pv, p.ecosystem) <= 0) continue;
+          if (yanks.some(y => cmpVersion(vv, y.v, p.ecosystem) === 0)) continue;
+          versions.push(text);
+        }
+        versions.sort((a, b) => cmpVersion(parseVersion(a, p.ecosystem), parseVersion(b, p.ecosystem), p.ecosystem));
+      }
+      if (cache) cache.versions.set(packageKey, versions);
+    }
+    if (versions.length) choicesByPackage.set(key, { ecosystem: p.ecosystem, package: p.package, versions });
+  }
+  const directPackage = dep.packages.find(p => p.ecosystem === adv.ecosystem && p.package === adv.package);
+  if (directPackage) addChoice(directPackage);
+  const directChoice = choicesByPackage.get(adv.ecosystem + '|' + adv.package);
+  if (directChoice) {
+    const planDay = cache && cache.day !== undefined ? cache.day : state.highest_day;
+    const packageKey = dep.deployment_id + '|' + adv.ecosystem + '|' + adv.package;
+    const packageExposures = cache && cache.exposuresByPackage ?
+      (cache.exposuresByPackage.get(packageKey) || []) :
+      state.exposures.filter(other => other.deployment_id === dep.deployment_id && other.ecosystem === adv.ecosystem && other.package === adv.package);
+    const weightedExposures = [];
+    for (const other of packageExposures) {
+      if (other.closed_day !== null || acceptedUntil(state, other, planDay) !== null) continue;
+      const otherAdv = state.advisories[other.advisory_id];
+      const exploited = otherAdv.exploited_day !== null && otherAdv.exploited_day <= planDay;
+      const overdue = planDay > fixByFor(other, otherAdv);
+      weightedExposures.push({ adv: otherAdv, weight: dep.criticality * otherAdv.severity * (exploited ? 10 : 1) * (overdue ? 5 : 1) });
+    }
+    let bestDirect = null;
+    let bestValue = -1;
+    for (const version of directChoice.versions) {
+      const vv = parseVersion(version, adv.ecosystem);
+      if (adv.ranges.some(r => inRangeParsed(r, vv, adv.ecosystem))) continue;
+      const direct = [{ deployment_id: dep.deployment_id, ecosystem: adv.ecosystem, package: adv.package, version }];
+      if (planSlotKeys(current.concat(direct)).size > slots || !compatibleUpgrades(state, dep, planned.concat(direct))) continue;
+      // Among otherwise equivalent one-upgrade fixes, close the greatest
+      // current risk on this package rather than blindly taking the oldest.
+      let value = 0;
+      for (const other of weightedExposures) {
+        if (!other.adv.ranges.some(r => inRangeParsed(r, vv, adv.ecosystem))) value += other.weight;
+      }
+      if (value > bestValue) {
+        bestValue = value;
+        bestDirect = direct;
+      }
+    }
+    if (bestDirect) {
+      if (cache) cache.bundles.set(bundleKey, bestDirect);
+      return bestDirect;
+    }
+  }
+  for (const p of dep.packages) addChoice(p);
+  const plannedPackages = new Set(planned.map(u => u.ecosystem + '|' + u.package));
+  const seenStates = new Set();
+  let remaining = cache ? Math.min(64, cache.work) : 64;
+  const initialWork = remaining;
   let best = null;
-  function walk(i) {
-    if (best) return;
+
+  // Upgrade only packages that close the exposure or repair a requirement
+  // broken by an upgrade. Considering every stationary package made this walk
+  // exponential in the deployment size without finding any smaller bundle.
+  function walk(selected) {
+    if (remaining-- <= 0 || (best && selected.length >= best.length)) return;
     if (planSlotKeys(current.concat(selected)).size > slots) return;
-    if (i === choices.length) {
-      const resultPackages = dep.packages.map(p => {
-        const u = selected.find(x => x.ecosystem === p.ecosystem && x.package === p.package);
-        return u ? { ecosystem: p.ecosystem, package: p.package, version: u.version } : p;
-      });
-      const target = resultPackages.find(p => p.ecosystem === adv.ecosystem && p.package === adv.package);
-      if (!target) return;
-      const tv = parseVersion(target.version, adv.ecosystem);
-      if (adv.ranges.some(r => inRangeParsed(r, tv, adv.ecosystem))) return;
-      if (!compatibleUpgrades(state, dep, planned.concat(selected))) return;
-      const all = current.concat(selected);
-      if (planSlotKeys(all).size > slots) return;
-      if (!best || selected.length < best.length) best = selected.slice();
+    const stateKey = stableStringify(selected.slice().sort((a, b) =>
+      packageOrder(a, b) || (a.version < b.version ? -1 : a.version > b.version ? 1 : 0)));
+    if (seenStates.has(stateKey)) return;
+    seenStates.add(stateKey);
+    const upgrades = planned.concat(selected);
+    const upgraded = new Set(upgrades.map(u => u.ecosystem + '|' + u.package));
+    const resultPackages = dep.packages.map(p => {
+      const u = upgrades.find(x => x.ecosystem === p.ecosystem && x.package === p.package);
+      return u ? { ecosystem: p.ecosystem, package: p.package, version: u.version } : p;
+    });
+    const target = resultPackages.find(p => p.ecosystem === adv.ecosystem && p.package === adv.package);
+    if (!target) return;
+    const tv = parseVersion(target.version, adv.ecosystem);
+    const targetKey = adv.ecosystem + '|' + adv.package;
+    if (adv.ranges.some(r => inRangeParsed(r, tv, adv.ecosystem))) {
+      const choice = choicesByPackage.get(targetKey);
+      if (!choice) return;
+      for (const version of choice.versions) {
+        const vv = parseVersion(version, adv.ecosystem);
+        if (adv.ranges.some(r => inRangeParsed(r, vv, adv.ecosystem))) continue;
+        walk(selected.filter(u => u.ecosystem + '|' + u.package !== targetKey).concat({
+          deployment_id: dep.deployment_id, ecosystem: adv.ecosystem, package: adv.package, version
+        }));
+      }
       return;
     }
-    const c = choices[i];
-    walk(i + 1);
-    for (const version of c.versions) {
-      selected.push({ deployment_id: dep.deployment_id, ecosystem: c.ecosystem, package: c.package, version });
-      walk(i + 1);
-      selected.pop();
+    for (const p of resultPackages) {
+      const ownerKey = p.ecosystem + '|' + p.package;
+      const ownerUp = upgraded.has(ownerKey);
+      const reqs = releasedRequirement(state, p.ecosystem, p.package, p.version);
+      for (const req of reqs) {
+        const reqKey = p.ecosystem + '|' + req.package;
+        if ((!ownerUp && !upgraded.has(reqKey)) || requirementHolds(req, resultPackages, p.ecosystem)) continue;
+        for (const key of [ownerKey, reqKey]) {
+          if (plannedPackages.has(key)) continue;
+          const choice = choicesByPackage.get(key);
+          if (!choice) continue;
+          for (const version of choice.versions) {
+            // A required-package upgrade outside the broken range cannot repair
+            // this requirement. Prune it before spending the bounded walk's
+            // budget; the owner-upgrade branch still explores changing the
+            // requirement itself when that is the smaller compatible bundle.
+            if (key === reqKey && !requirementHolds(req, [{ ecosystem: p.ecosystem, package: req.package, version }], p.ecosystem)) continue;
+            walk(selected.filter(u => u.ecosystem + '|' + u.package !== key).concat({
+              deployment_id: dep.deployment_id, ecosystem: choice.ecosystem, package: choice.package, version
+            }));
+          }
+        }
+        return;
+      }
     }
+    best = selected.slice();
   }
-  walk(0);
+  walk([]);
+  if (cache) {
+    cache.work = Math.max(0, cache.work - (initialWork - Math.max(remaining, 0)));
+    cache.bundles.set(bundleKey, best);
+  }
   return best;
 }
 
 function computePlan(state, day, slots) {
+  const cache = { versions: new Map(), bundles: new Map(), work: 2048, day, exposuresByPackage: new Map() };
   const candidates = [];
-  for (const exp of state.exposures) {
-    if (exp.closed_day !== null) continue;
+  const openExposures = [];
+  for (const depId of Object.keys(state.exposureIndex)) {
+    for (const advisoryId of Object.keys(state.exposureIndex[depId])) {
+      const exp = state.exposures[state.exposureIndex[depId][advisoryId]];
+      if (exp && exp.closed_day === null) openExposures.push(exp);
+    }
+  }
+  for (const exp of openExposures) {
+    const packageKey = exp.deployment_id + '|' + exp.ecosystem + '|' + exp.package;
+    if (!cache.exposuresByPackage.has(packageKey)) cache.exposuresByPackage.set(packageKey, []);
+    cache.exposuresByPackage.get(packageKey).push(exp);
     const dep = state.deployments[exp.deployment_id];
     if (!dep || !dep.windows.includes(((day % 7) + 7) % 7)) continue;
     if ((state.freezes[exp.deployment_id] || []).some(f => f.from <= day && day <= f.until)) continue;
@@ -503,33 +654,52 @@ function computePlan(state, day, slots) {
     if (!running) continue;
     const releases = state.releases[adv.ecosystem] && state.releases[adv.ecosystem][adv.package];
     if (!releases) continue;
-    const options = [];
-    for (const text of Object.keys(releases)) {
-      const pv = parseVersion(text, adv.ecosystem);
-      if (!pv || cmpVersion(pv, parseVersion(running.version, adv.ecosystem), adv.ecosystem) <= 0) continue;
+    const versionKey = adv.ecosystem + '|' + adv.package + '|' + running.version;
+    let versions = cache.versions.get(versionKey);
+    if (!versions) {
+      versions = [];
+      const runningVersion = parseVersion(running.version, adv.ecosystem);
       const yanks = state.yanks[adv.ecosystem + '|' + adv.package] || [];
-      if (yanks.some(y => cmpVersion(pv, y.v, adv.ecosystem) === 0)) continue;
-      if (adv.ranges.some(r => inRangeParsed(r, pv, adv.ecosystem))) continue;
-      options.push(text);
+      for (const text of Object.keys(releases)) {
+        const pv = parseVersion(text, adv.ecosystem);
+        if (!pv || cmpVersion(pv, runningVersion, adv.ecosystem) <= 0) continue;
+        if (yanks.some(y => cmpVersion(pv, y.v, adv.ecosystem) === 0)) continue;
+        versions.push(text);
+      }
+      versions.sort((a, b) => cmpVersion(parseVersion(a, adv.ecosystem), parseVersion(b, adv.ecosystem), adv.ecosystem));
+      cache.versions.set(versionKey, versions);
     }
-    options.sort((a, b) => cmpVersion(parseVersion(a, adv.ecosystem), parseVersion(b, adv.ecosystem), adv.ecosystem));
+    const options = versions.filter(text => {
+      const pv = parseVersion(text, adv.ecosystem);
+      return !adv.ranges.some(r => inRangeParsed(r, pv, adv.ecosystem));
+    });
     if (options.length) candidates.push({ exp, dep, adv, weight: weightOf(state, exp, dep, adv, day) });
   }
   candidates.sort((a, b) => b.weight - a.weight || (a.exp.deployment_id < b.exp.deployment_id ? -1 : a.exp.deployment_id > b.exp.deployment_id ? 1 : 0) || (a.exp.advisory_id < b.exp.advisory_id ? -1 : a.exp.advisory_id > b.exp.advisory_id ? 1 : 0));
+  const packageCandidates = [];
+  const candidatePackages = new Set();
+  for (const candidate of candidates) {
+    const key = candidate.exp.deployment_id + '|' + candidate.exp.ecosystem + '|' + candidate.exp.package;
+    if (candidatePackages.has(key)) continue;
+    candidatePackages.add(key);
+    packageCandidates.push(candidate);
+  }
   const upgrades = [];
   const seen = new Set();
   let progress = true;
-  while (progress) {
+  while (progress && (planSlotKeys(upgrades).size < slots || upgrades.some(u => u.ecosystem !== 'plain'))) {
     progress = false;
-    for (const c of candidates) {
+    for (const c of packageCandidates) {
       const key = c.exp.deployment_id + '|' + c.exp.ecosystem + '|' + c.exp.package;
       if (seen.has(key)) continue;
-      const bundle = findClosingBundle(state, c.dep, c.exp, upgrades, slots);
+      const bundle = findClosingBundle(state, c.dep, c.exp, upgrades, slots, cache);
       if (!bundle) continue;
+      let added = false;
       for (const u of bundle) {
         const k = u.deployment_id + '|' + u.ecosystem + '|' + u.package;
-        if (!seen.has(k)) { upgrades.push(u); seen.add(k); }
+        if (!seen.has(k)) { upgrades.push(u); seen.add(k); added = true; }
       }
+      if (!added) { seen.add(key); continue; }
       progress = true;
       break;
     }
@@ -918,15 +1088,22 @@ function validateStage3Document(body) {
   return true;
 }
 
+function validExportHash(body) {
+  if (typeof body.exportHash !== 'string' || !/^[0-9a-f]{64}$/.test(body.exportHash)) return false;
+  const expected = Buffer.from(body.exportHash, 'hex');
+  const computed = Buffer.from(computeExportHash(body), 'hex');
+  return crypto.timingSafeEqual(expected, computed);
+}
+
 function doImport(body) {
+  if (isMap(body) && body.fmt === 'exposure-stage1-v1' && !validExportHash(body)) {
+    return fail('export integrity check failed');
+  }
   const stage1 = convertStage1Document(body);
   if (stage1) return { status: 204, body: null, replaceState: stage1, replacePersist: true };
   const stage2 = convertStage2Document(body);
   if (stage2) {
-    if (!body.exportHash) return fail('missing export integrity hash');
-    const expected = Buffer.from(body.exportHash, 'hex');
-    const computed = Buffer.from(computeExportHash(body), 'hex');
-    if (expected.length !== computed.length || !crypto.timingSafeEqual(expected, computed)) return fail('export integrity check failed');
+    if (!validExportHash(body)) return fail('export integrity check failed');
     return { status: 204, body: null, replaceState: stage2, replacePersist: true };
   }
   if (!validateStage3Document(body)) return fail('not a service document');
@@ -1216,11 +1393,11 @@ function validateScan(body) {
   return { parsed: { day: body.day, packages } };
 }
 
-function applyScan(state, dep, p) {
+function applyScan(state, dep, p, replayAccepted) {
   for (const pkg of p.packages) {
     const releases = state.releases[pkg.ecosystem] && state.releases[pkg.ecosystem][pkg.package];
     const found = releases && Object.keys(releases).some(v => cmpVersion(parseVersion(v, pkg.ecosystem), parseVersion(pkg.version, pkg.ecosystem), pkg.ecosystem) === 0);
-    if (!found) return { status: 409, body: err('unknown_release', 'not released'), persist: true, record: true };
+    if (!found && !replayAccepted) return { status: 409, body: err('unknown_release', 'not released'), persist: true, record: true };
   }
   onScan(state, dep, p.packages, p.day);
   return { status: 200, body: { deployment: deploymentView(dep) }, persist: true, record: true, advanceDay: p.day, recalculate: p.day < state.highest_day };

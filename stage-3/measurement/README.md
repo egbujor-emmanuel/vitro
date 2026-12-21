@@ -1,7 +1,8 @@
-# Exposure stage 1 measurement
+# Exposure stage 3 measurement
 
-Independent bench for S1-MEASURE. It does not import or reuse product code. The baseline is
-the policy in specification §14; scenarios use only the API and semantics in §1–§13.
+Independent bench for S3-MEASURE. It does not import or reuse product code. The baseline is
+the stage-3 starting policy, including simultaneous requirement checks, oldest compatible
+single upgrades, walk restart, and the fewest-upgrade closing-set fallback.
 
 ## Fixed inputs and bound
 
@@ -9,9 +10,10 @@ the policy in specification §14; scenarios use only the API and semantics in §
 set is `.scratch/measurer/holdout.json`; do not copy it into tracked files or disclose its
 per-input results. Both sets contain 90-day quarters and cover single/multiple deployments,
 teams, packages, advisories and ranges, maintenance windows, exploited and severity weights,
-ties, and competing release choices. Every initial exposure is closable on day 0 and every
-scenario has enough slots for a newest-release full-knowledge plan that closes all exposures.
-The achievable bound is therefore **0 loss on every input**. `load_set` validates that bound.
+ties, competing release choices, simultaneous requirement-compatible upgrades, and
+closing-set fallback. Every scenario has enough slots for a compatible full-knowledge plan
+that closes all exposures on day 0. The achievable bound is therefore **0 loss on every
+input**. `load_set` validates that bound by finding a smallest compatible plan.
 
 A quarter's loss is the sum of open-exposure weights after each day's upgrades are carried
 out. Candidate upgrades are applied through scanner reports on the plan day. Every candidate
@@ -29,24 +31,24 @@ is reported as min, max, and population standard deviation. Candidate timing var
 Run from `/workspaces/band-work/judged`:
 
 ```sh
-python3 stage-1/measurement/exposure_bench.py baseline \
-  --inputs stage-1/measurement/scenarios/public.json --repeat 5
-python3 stage-1/measurement/exposure_bench.py baseline \
+python3 stage-3/measurement/exposure_bench.py baseline \
+  --inputs stage-3/measurement/scenarios/public.json --repeat 5
+python3 stage-3/measurement/exposure_bench.py baseline \
   --inputs .scratch/measurer/holdout.json --repeat 5
 ```
 
 Build and start a candidate exactly at its supplied sha:
 
 ```sh
-cd /workspaces/band-work/judged/stage-1 && docker build -t exposure-s1-measure .
-docker run --rm --network none -e PORT=8080 -p 18080:8080 exposure-s1-measure
+cd /workspaces/band-work/judged/stage-3 && docker build -t exposure-s3-measure .
+docker run --rm --network none -e PORT=8080 -p 18080:8080 exposure-s3-measure
 ```
 
 Score public inputs (builders may run this):
 
 ```sh
-python3 stage-1/measurement/exposure_bench.py score --base-url http://127.0.0.1:18080 \
-  --inputs stage-1/measurement/scenarios/public.json --repeat 3
+python3 stage-3/measurement/exposure_bench.py score --base-url http://127.0.0.1:18080 \
+  --inputs stage-3/measurement/scenarios/public.json --repeat 3
 ```
 
 The measurer runs the same `score` command on the private holdout path and reports only its
@@ -58,8 +60,8 @@ Five deterministic repetitions, bound 0 on every input:
 
 | Set | Inputs | Mean loss/input | Total loss | Min–max per input | Population SD |
 |---|---:|---:|---:|---:|---:|
-| Public | 5 | 30 | 150 | 0–150 | 60 |
-| Holdout (aggregate only) | 6 | 307.6666666667 | 1846 | 0–650 | 245.9279478944 |
+| Public | 7 | 21.4285714286 | 150 | 0–150 | 52.4890659168 |
+| Holdout (aggregate only) | 8 | 17.5 | 140 | 0–140 | 46.3006479436 |
 
 Public loss comes from `narrow-high-wide-low`: §14 prioritises the high-weight narrow
 advisory and selects the oldest release closing it, but that release remains inside the
