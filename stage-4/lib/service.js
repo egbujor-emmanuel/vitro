@@ -608,6 +608,11 @@ function findClosingBundle(state, dep, exp, current, slots, cache) {
           const choice = choicesByPackage.get(key);
           if (!choice) continue;
           for (const version of choice.versions) {
+            // A required-package upgrade outside the broken range cannot repair
+            // this requirement. Prune it before spending the bounded walk's
+            // budget; the owner-upgrade branch still explores changing the
+            // requirement itself when that is the smaller compatible bundle.
+            if (key === reqKey && !requirementHolds(req, [{ ecosystem: p.ecosystem, package: req.package, version }], p.ecosystem)) continue;
             walk(selected.filter(u => u.ecosystem + '|' + u.package !== key).concat({
               deployment_id: dep.deployment_id, ecosystem: choice.ecosystem, package: choice.package, version
             }));
