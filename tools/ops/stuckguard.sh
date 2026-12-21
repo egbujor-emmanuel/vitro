@@ -34,6 +34,18 @@ for s in $SEATS; do
       echo "$(date -u +%FT%TZ) idle-guard $s: message unanswered $(( (now - ti) / 60 )) min, woken; $out" >> "$WAKES"
       echo "idle-guard: $s woken after $(( (now - ti) / 60 )) min with an unanswered message"
     fi
+    # Frozen runtime: still nothing of its own FROZEN_SECONDS after that message, so the RESUME
+    # did not reach a live turn (2026-12-17: builder-2's runtime ignored restarts for 2 h). Stop the
+    # seat's OpenCode runtime for this room (the daemon starts a fresh one) and post the RESUME again.
+    if [ -n "$ti" ] && [ "$ti" -gt "$to" ] && [ $(( now - ti )) -ge "${FROZEN_SECONDS:-900}" ] && ! grep -qxF "frozen $s ${inb%% *}" "$DONE"; then
+      echo "frozen $s ${inb%% *}" >> "$DONE"
+      pid=$(timeout 60 band sessions --as "$OWNER/$s" 2>/dev/null | grep "^default-$ROOM " | grep -oE " pid=[0-9]+" | cut -d= -f2)
+      case "$(tr '\0' ' ' < /proc/${pid:-0}/cmdline 2>/dev/null)" in *opencode*) kill "$pid" 2>/dev/null; sleep 3; kill -9 "$pid" 2>/dev/null ;; esac
+      text="@$OWNER/$s RESUME (automatic, from the factory watchdog): your previous turn was cut off. Continue from the room's current state."
+      out=$(timeout 60 band send "$ROOM" "$text" --as "$OWNER/watchdog" 2>&1 | tr '\n' ' ' | cut -c1-120)
+      echo "$(date -u +%FT%TZ) frozen-guard $s: no turn $(( (now - ti) / 60 )) min after a message, runtime ${pid:-none} stopped; $out" >> "$WAKES"
+      echo "frozen-guard: $s runtime ${pid:-none} stopped"
+    fi
   fi
   last=$(echo "$log" | grep -E "activity tool_call_(started|ended) session default-$ROOM" | tail -1)
   case "$last" in *tool_call_started*) ;; *) continue ;; esac

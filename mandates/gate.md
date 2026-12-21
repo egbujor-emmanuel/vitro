@@ -29,7 +29,15 @@ from evidence you reproduce yourself, and you seal every acceptance.
    sha is resolved or ruled on.
 7. **Objective.** When the ROSTER has a measurer, a SCORE for this exact sha meets
    PROTOCOL P9.
-8. **Fault probe.** After a passing baseline, plant one defect per disposable copy
+8. **End-to-end play.** When the task's material includes a simulator, scenario
+   generator or end-to-end player, run it against this sha at its default size, for every
+   profile it names, and run any audit it provides. A rule break, a response past the
+   specification's time limit, or a report that differs from what it was sent blocks
+   acceptance, whatever the other checks say. Run the simulator's own player, the code
+   that plays a whole run against the running service and compares every answer, not a
+   bench or script built from its scenarios: a run that never calls that player does not
+   count. Record each run's command and result.
+9. **Fault probe.** After a passing baseline, plant one defect per disposable copy
    against a critical requirement (at most 15 per stage) and run the frozen suites.
    Report each as caught, survived or invalid. Send survivors to the verifier as missing
    tests. Never present a planted defect as the builder's.

@@ -11,7 +11,7 @@ cmds="${1:?commands file}"; done_ids="${2:?done file}"
 touch "$done_ids"
 seat_ok() { case " $SEATS " in *" $1 "*) return 0;; esac; echo "unknown seat '$1'"; return 1; }
 
-while read -r id cmd seat arg _; do
+while read -r id cmd seat arg rest; do
   [ -n "$id" ] && [ "${id#\#}" = "$id" ] || continue
   grep -qxF "$id" "$done_ids" && continue
   echo "$id" >> "$done_ids"
@@ -84,13 +84,36 @@ while read -r id cmd seat arg _; do
       timeout 60 band runtime settings --as "$OWNER/$seat" --host-session "default-$ROOM" 2>&1 | grep -viE "key|token|secret" | head -25
       timeout 60 band runtime policy --as "$OWNER/$seat" --host-session "default-$ROOM" 2>&1 | grep -viE "key|token|secret" | head -15
       timeout 30 band runtime settings -h 2>&1 | grep -iE "permission|mode" | head -8 ;;
+    brt)
+      # band runtime <sub> for one seat, e.g. "brt continuity-recovery coordinator" (read-only
+      # inspection or recovery of a seat's runtime host; never posts to the room)
+      seat_ok "$arg" || continue
+      timeout 300 band runtime "$seat" --as "$OWNER/$arg" $rest 2>&1 | grep -v -iE "token|secret|credential" | head -40 ;;
+    jamfind)
+      # read-only: where Band keeps runtime-preparation state (file names only, no contents)
+      d="${JAM_CONFIG_DIR:-$HOME/.jam}"; echo "dir $d"
+      find "$d" -maxdepth 6 \( -iname "*prep*" -o -iname "*cleanup*" -o -iname "*${seat:-coordinator}*" \) 2>/dev/null | head -40
+      ls -la "$d" 2>&1 | head -30; find "$d/cfg" "$d/locks" -maxdepth 4 2>/dev/null | head -60
+      for f in $(find "$d/cfg" -maxdepth 4 -name "*.db" -o -maxdepth 4 -name "*.sqlite*" 2>/dev/null); do
+        echo "db $f"; python3 - "$f" "${seat:-coordinator}" <<'PY' 2>&1 | head -40
+import sqlite3,sys
+c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True)
+for (t,) in c.execute("select name from sqlite_master where type='table'"):
+    cols=[r[1] for r in c.execute(f"pragma table_info('{t}')")]
+    n=c.execute(f"select count(*) from '{t}'").fetchone()[0]
+    print(t,n,cols[:12])
+PY
+      done ;;
     bhelp)
       # help for any band subcommand, e.g. "bhelp room messages"
       timeout 30 band ${seat:-} ${arg:-} -h 2>&1 | head -40 ;;
     rhelp)
       timeout 30 band runtime "${seat:-interrupt}" -h 2>&1 | head -30 ;;
     update)
-      git -C "$here/../.." pull -q --ff-only origin main 2>&1 | tail -2; git -C "$here/../.." log --oneline -1 ;;
+      git -C "$here/../.." update-index --no-assume-unchanged $(git -C "$here/../.." ls-files -v | awk '/^h /{print $2}') 2>/dev/null
+      git -C "$here/../.." checkout -q -- . 2>/dev/null
+      git -C "$here/../.." pull -q --ff-only origin ops 2>&1 | tail -2; git -C "$here/../.." log --oneline -1
+      bash "$here/hide_submission.sh" ;;
     seats)
       (cd "$here/../.." && timeout 600 bash tools/seats.sh /workspaces 2>&1 | grep -E "^[a-z0-9-]+: ")
       bash "$here/thread_models.sh" ;;
@@ -132,6 +155,35 @@ while read -r id cmd seat arg _; do
       seat_ok "$seat" || continue
       case "$arg" in [0-2][0-9]:[0-5]) ;; *) echo "window needs HH:M, e.g. 21:1"; continue ;; esac
       timeout 600 python3 "$here/window.py" "$ROOM" "$seat" "$arg" 2>&1 | head -60 | cut -c1-280 ;;
+    pushjudged)
+      # read-only for the run: copy the judged repository's main to the redo-judged branch, for checks run outside the band
+      a="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STATUS_TOKEN" | base64 -w0)"
+      git -C "$REPO" -c http.extraheader="$a" push -q -f "https://github.com/$GITHUB_REPOSITORY" main:refs/heads/redo-judged 2>&1 | grep -viE "token|auth|key" | tail -3
+      echo "redo-judged = $(git -C "$REPO" rev-parse --short main)" ;;
+    pushsha)
+      # read-only for the run: copy one commit of the judged repository (any branch) to redo-judged
+      case "$seat" in *[!0-9a-f]*|"") echo "pushsha needs a hex commit id"; continue;; esac
+      full=$(git -C "$REPO" rev-parse --verify -q "$seat^{commit}") || { echo "no commit $seat in the judged repo"; git -C "$REPO" branch -a --format='%(refname:short) %(objectname:short)' | head -20; continue; }
+      a="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STATUS_TOKEN" | base64 -w0)"
+      git -C "$REPO" -c http.extraheader="$a" push -q -f "https://github.com/$GITHUB_REPOSITORY" "$full:refs/heads/redo-judged" 2>&1 | grep -viE "token|auth|key" | tail -3
+      echo "redo-judged = ${full:0:7}; branches holding it:"; git -C "$REPO" branch -a --contains "$full" --format='%(refname:short)' | head -5 ;;
+    redo)
+      # redo the judged run from stage <seat> on commit <arg>, then optional seeds (tools/ops/redo.sh)
+      # shellcheck disable=SC2086
+      timeout 900 bash "$here/redo.sh" "$seat" "$arg" $rest 2>&1 | grep -viE "key|token|secret" | tail -20 | cut -c1-220
+      . "$OPS/current.env" 2>/dev/null; echo "live room: ${ROOM:-none}" ;;
+    openstage)
+      # open stage <arg> of the live run, only when no stage room is live yet; prints why it fails
+      if [ -n "${ROOM:-}" ]; then echo "a stage room is already live ($ROOM); not opening another"; continue; fi
+      echo "-- seats log before"; tail -8 "$OPS/seats-s${seat:-1}.log" 2>/dev/null | grep -viE "key|token|secret" | cut -c1-220
+      timeout 900 bash "$here/stage.sh" "${seat:-1}" --post 2>&1 | grep -viE "key|token|secret" | tail -30 | cut -c1-220
+      . "$OPS/current.env" 2>/dev/null; echo "live room: ${ROOM:-none}" ;;
+    runinfo)
+      # which run and stage are live, read-only: run.env, current.env, the autopilot log, the archive
+      for f in run.env current.env autopilot.state; do echo "-- $f"; cat "$OPS/$f" 2>/dev/null; done
+      echo "-- autopilot.log"; tail -25 "$OPS/autopilot.log" 2>/dev/null | cut -c1-250
+      echo "-- band-work"; ls "$WORK"; echo "-- archive"; ls /home/vscode/archive-* 2>/dev/null | head -20
+      echo "-- rooms"; timeout 60 band room list 2>/dev/null | grep -i vitro | head -20 | cut -c1-160 ;;
     acts)
       # what one seat has been doing in the room: its latest tool calls and thoughts, newest first
       seat_ok "$seat" || continue

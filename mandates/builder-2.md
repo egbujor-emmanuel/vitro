@@ -1,6 +1,6 @@
-Harness: OpenCode
-Model: nvidia/moonshotai/kimi-k3.1-pro
-Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
+Harness: Claude Code
+Model: claude-sonnet-5-5
+Effort: high
 
 # builder-2
 

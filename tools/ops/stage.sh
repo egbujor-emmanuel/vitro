@@ -10,6 +10,8 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/current.sh"
+RUN_LABEL=JUDGED
+[ -f "$OPS/run.env" ] && . "$OPS/run.env"
 N=${1:?usage: stage.sh <stage number> [--post]}
 POST=${2:-}
 KIT=/workspaces/starfield-buildathon-2026
@@ -24,13 +26,23 @@ for i in $(seq 1 30); do band daemon status 2>/dev/null | grep -q "^daemon runni
 (cd /workspaces/vitro && bash tools/seats.sh /workspaces > "$OPS/seats-s$N.log" 2>&1) || { tail -5 "$OPS/seats-s$N.log"; exit 1; }
 echo "seats refreshed"
 [ -d "$REPO/.git" ] || git -C "$(mkdir -p "$REPO" && echo "$REPO")" init -q -b main
+# A redo can seed this stage with the band's own commits from an earlier attempt (tools/ops/redo.sh),
+# replayed with their seat authors, so the stage starts from that work instead of from nothing.
+SEED_SRC=; [ -f "$OPS/seed.env" ] && . "$OPS/seed.env"
+seed_var="SEED_$N"; seed="${!seed_var:-}"
+if [ -n "$seed" ] && [ ! -d "$REPO/stage-$N" ]; then
+  git -C "$REPO" fetch -q "$SEED_SRC" "seed-s$N"
+  GIT_COMMITTER_NAME=operator GIT_COMMITTER_EMAIL=operator@seats.invalid \
+    git -C "$REPO" cherry-pick --allow-empty "$seed" > /dev/null
+  echo "$(date -u +%FT%TZ) stage $N seeded with the earlier attempt's commits $seed" >> "$OPS/autopilot.log"
+fi
 
 pid=$(ps -eo pid,args | awk '$2=="python3" && $3=="tools/watchdog.py" {print $1}')
 [ -n "$pid" ] && kill $pid
 out=$(band chat new --as "$OWNER/coordinator" --with "$OWNER" --with "$OWNER/watchdog" 2>&1)
 ROOM=$(echo "$out" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
 [ -n "$ROOM" ] || { echo "room not created: $out"; exit 1; }
-band room rename "$ROOM" "VITRO JUDGED stage $N" > /dev/null
+band room rename "$ROOM" "VITRO $RUN_LABEL stage $N" > /dev/null
 cat > "$OPS/current.env" <<ENV
 STAGE=$N
 ROOM=$ROOM
@@ -40,7 +52,12 @@ SINCE_MS=$(( $(date +%s) * 1000 ))
 ENV
 timeout 60 bash "$here/snap.sh" > "$OPS/snap-s$N.out" 2>&1 || true   # starts the watchdog; never wait on it
 
-if [ "$N" = 1 ]; then
+if [ -d "$REPO/stage-$N" ]; then
+  previous="stage-$((N-1))/ in the result repository, accepted and final"
+  [ "$N" = 1 ] && previous='none'
+  folder="stage-$N/. It already exists: the band's earlier attempt at this stage, with its history in the repository. Keep it and correct it: change only what this stage's checks, tests or simulator show is wrong; do not rebuild it."
+  [ "$N" = 1 ] || folder="$folder Never change stage-$((N-1))/."
+elif [ "$N" = 1 ]; then
   previous='none'
   folder='stage-1/. Create it.'
 else
@@ -69,7 +86,7 @@ anything you cannot resolve as BLOCKED in the stage outcome.
 
 Finish with the FINAL REPORT for this stage.
 TXT
-echo "room $ROOM named 'VITRO JUDGED stage $N'"
+echo "room $ROOM named 'VITRO $RUN_LABEL stage $N'"
 if [ "$POST" = --post ]; then
   cid=$(band room participants "$ROOM" 2>&1 | grep -i "coordinator" | grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' | head -1)
   [ -n "$cid" ] || { echo "coordinator id not found:"; band room participants "$ROOM"; exit 1; }

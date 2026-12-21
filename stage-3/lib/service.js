@@ -308,6 +308,12 @@ function historicalState(state, asOf) {
   const st = JSON.parse(JSON.stringify(state.initial));
   st.fmt = FMT;
   st.releaseRequires = {};
+  st.pkgIndex = {};
+  for (const adv of Object.values(st.advisories)) {
+    const key = adv.ecosystem + '|' + adv.package;
+    if (!st.pkgIndex[key]) st.pkgIndex[key] = new Set();
+    st.pkgIndex[key].add(adv.advisory_id);
+  }
   st.history = [];
   st.initial = null;
   st.as_of_min = 0;
@@ -822,6 +828,9 @@ function convertStage2Document(body) {
     }
   }
   st.as_of_min = st.highest_day;
+  st.initial = JSON.parse(JSON.stringify(st));
+  st.initial.history = [];
+  st.initial.initial = null;
   return st;
 }
 

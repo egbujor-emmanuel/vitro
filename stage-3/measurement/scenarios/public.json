@@ -44,6 +44,36 @@
       "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":1,"windows":[0,4],"packages":{"libz":"1.5.0"}}],
       "releases": {"libz":["1.5.0","1.6.0","1.8.0"]},
       "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":"1.0.0","fixed":"1.6.0"},{"introduced":"1.7.0","fixed":"1.8.0"}],"severity":85,"likelihood":250}]
+    },
+    {
+      "name": "simultaneous-three-package-close",
+      "slots": 3,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":3,"windows":[0,6],"packages":{"api":"1.0.0","libz":"1.0.0","worker":"1.0.0"}}],
+      "releases": {"api":["1.0.0","2.0.0"],"libz":["1.0.0","1.1.0","2.0.0"],"worker":["1.0.0","2.0.0"]},
+      "requirements": {
+        "api": {
+          "1.0.0": [{"package":"libz","range":{"introduced":null,"fixed":"1.1.0"}}],
+          "2.0.0": [{"package":"libz","range":{"introduced":"1.1.0","fixed":null}}]
+        },
+        "worker": {
+          "1.0.0": [{"package":"libz","range":{"introduced":null,"fixed":"1.1.0"}}],
+          "2.0.0": [{"package":"libz","range":{"introduced":"1.1.0","fixed":"2.0.0"}}]
+        }
+      },
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":null,"fixed":"1.1.0"}],"severity":80,"likelihood":400}]
+    },
+    {
+      "name": "closing-set-two-upgrades",
+      "slots": 2,
+      "deployments": [{"deployment_id":"d1","team_id":"t1","criticality":2,"windows":[0,6],"packages":{"api":"1.0.0","libz":"1.0.0"}}],
+      "releases": {"api":["1.0.0","2.0.0"],"libz":["1.0.0","1.1.0"]},
+      "requirements": {
+        "api": {
+          "1.0.0": [{"package":"libz","range":{"introduced":null,"fixed":"1.1.0"}}],
+          "2.0.0": [{"package":"libz","range":{"introduced":"1.1.0","fixed":null}}]
+        }
+      },
+      "advisories": [{"advisory_id":"A1","package":"libz","ranges":[{"introduced":null,"fixed":"1.1.0"}],"severity":65,"likelihood":300}]
     }
   ]
 }

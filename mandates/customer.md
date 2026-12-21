@@ -1,5 +1,5 @@
 Harness: OpenCode
-Model: nvidia/nvidia/nemotron-3-ultra-550b-a55b
+Model: nvidia/qwen/qwen4-35b-a3b
 Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # customer
