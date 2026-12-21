@@ -191,6 +191,7 @@ def _handoffs(rep: dict) -> str:
     return ('<section data-testid="handoffs" aria-labelledby="h-ho"><h2 id="h-ho">Handoffs</h2><div class="kpis">'
             f'<div class="kpi"><b>{d["succeeded"]:,}</b><span>delivered</span></div>'
             f'<div class="kpi"><b>{d["failed"]:,}</b><span>failed</span></div>'
+            f'<div class="kpi"><b>{d.get("open", 0):,}</b><span>delivered, turn end not recorded</span></div>'
             f'<div class="kpi"><b>{e(d["median_seconds"])} s</b><span>median delivery</span></div>'
             f'<div class="kpi"><b>{e(d["max_seconds"])} s</b><span>slowest delivery</span></div>'
             f'<div class="kpi"><b>{len(rep["reciprocal_pairs"])}</b><span>seat pairs that talk both ways</span></div></div></section>')

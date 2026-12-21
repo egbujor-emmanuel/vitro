@@ -131,7 +131,7 @@ def _seat_maps(msgs: list[dict]) -> tuple[dict, dict]:
 
 
 def _deliveries(msgs: list[dict], names: dict) -> tuple[dict, list[dict]]:
-    addressed = ok = 0
+    addressed = ok = opened = 0
     lat: list[float] = []
     failures: list[dict] = []
     for m in msgs:
@@ -144,6 +144,11 @@ def _deliveries(msgs: list[dict], names: dict) -> tuple[dict, list[dict]]:
                 continue
             addressed += 1
             last = attempts[-1]
+            if last.get("status") == "processing" and not last.get("completedAt") and (st or {}).get("deliveredAt"):
+                # READING: delivered (deliveredAt set) but Band never recorded the turn's end.
+                # That is not a failed delivery; it is counted as open.
+                opened += 1
+                continue
             if last.get("status") == "success":
                 ok += 1
                 a, b = parse_t(m.get("insertedAt")), parse_t(last.get("completedAt"))
@@ -153,7 +158,7 @@ def _deliveries(msgs: list[dict], names: dict) -> tuple[dict, list[dict]]:
                 failures.append({"message_id": m.get("id"), "to": names.get(to, to),
                                  "error": last.get("error")})
     failures.sort(key=lambda f: str(f["message_id"]))
-    rep = {"addressed": addressed, "succeeded": ok, "failed": addressed - ok,
+    rep = {"addressed": addressed, "succeeded": ok, "failed": addressed - ok - opened, "open": opened,
            "median_seconds": round(statistics.median(lat), 1) if lat else None,
            "max_seconds": round(max(lat), 1) if lat else None,
            "failures": failures}
