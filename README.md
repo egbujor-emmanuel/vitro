@@ -19,7 +19,14 @@ The band took Exposure through **all four stages**, with four rooms and four ACC
 |---|---|
 | Room replay and checker report | **<https://egbujor-emmanuel.github.io/vitro/>** |
 | Seals of the four acceptances (Rekor) | [4526823872](https://search.sigstore.dev/?logIndex=4526823872) · [4526824567](https://search.sigstore.dev/?logIndex=4526824567) · [4526825415](https://search.sigstore.dev/?logIndex=4526825415) · [4526826282](https://search.sigstore.dev/?logIndex=4526826282) |
-| Demo video | in the submission |
+| Demo video (2 min 9 s) | [`docs/submission/VITRO-demo.mp4`](docs/submission/VITRO-demo.mp4) |
+| Presentation | [`docs/submission/VITRO-deck.pdf`](docs/submission/VITRO-deck.pdf) |
+
+The replay page shows the checker's own verdict on this repository, SERIOUS, read literally
+from its specification: every commit is tied to a seat and every seal verifies, and
+the 13 problems it lists are explained one by one in [FACTORY.md §11](FACTORY.md#11-the-checker-toolsvitro).
+Its header counts every verdict message, relays included; the gate's own outcomes are the
+4 acceptances and 14 rejected candidates below.
 
 ## How to test
 

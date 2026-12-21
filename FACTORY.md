@@ -182,14 +182,15 @@ listed as a risk (P5). Each stage has a room of its own, so each room's evidence
 alone and the wait between stages is not counted.
 
 Every seat commits only the paths its TASK assigns, under its own Git identity, and never
-rewrites history (P7). The band made 69 commits:
+rewrites history (P7). The band made 99 commits in the four stage folders
+(`git log --full-history --no-merges -- stage-1 stage-2 stage-3 stage-4`):
 
 | Author | Commits | Where |
 |---|---|---|
-| verifier | 36 | the suites in each `stage-N/verification/` |
-| builder | 16 | stage 1 product |
-| builder-2 | 15 | stage 1 competing branch, stages 2 to 4 product |
-| measurer | 1 | `stage-1/measurement/` |
+| verifier | 59 | the suites in each `stage-N/verification/` (4 + 13 + 15 + 27) |
+| builder-2 | 20 | stage 1 competing candidate (2), stages 2 to 4 product (5 + 6 + 7) |
+| builder | 15 | stage 1 product candidates |
+| measurer | 4 | `stage-1/measurement/` (1) and the stage-3 baseline and bench (3) |
 | coordinator | 1 | `435dcd5`, the stage-1 integration: builder-2's candidate `c535475` combined with the sealed suite |
 
 The branches `s1-builder2`, `s1-integration` and `s2-d4-builder-2` are pushed as the
@@ -213,7 +214,8 @@ logs.
   aimed at the objective without a holdout gain, so it was not accepted. The accepted
   `435dcd5` scored a holdout loss of 0 (from 1846) and a public loss of 0 (from 150), with
   0 rule breaks. Its slowest response was 0.018 s against a 1 s limit.
-- **Eleven REJECTED verdicts.** Some examples from the gate:
+- **Fourteen candidates rejected** across the four rooms (4, 5, 2 and 3). Some examples
+  from the gate:
   - Stage 2, round 1: after a valid token the dashboard throws, shows an error and hides
     the fleet.
   - Stage 2, round 2: the version order is wrong whenever one part has more runs than the
@@ -223,10 +225,12 @@ logs.
 
   Each verdict names the ledger item and the spec line, gives the reproduction, and the
   fix came back as a new candidate.
-- **The suites were tested too.** At stage 4 the gate planted 15 defects in throwaway
+- **The suites were tested too.** In the first dispatch of stage 4
+  (`docs/history/run-1-room-4.json`) the gate planted 15 defects in throwaway
   copies of the product. Earlier suites missed three of them (an accepted-but-overdue row,
   an imported known floor, an imported scan floor). The verifier added cases until the
-  final suite `5d1dd75` caught 15 of 15 with 76 of 76 tests passing. Every amendment is a
+  final suite `5d1dd75` caught 15 of 15 with 76 of 76 tests passing. The submitted stage-4
+  acceptance repeated the exercise on `075a173` with 14 planted faults and 81 tests (below). Every amendment is a
   SUITE AMENDED message with its cause, and the FINAL REPORT lists each suite's result on
   the accepted sha.
 - **Restart and replay.** The gate killed the stage-4 service with `kill -9` and restarted
@@ -251,9 +255,9 @@ logs.
 | The verifier seals its suite before reading product files | The suite tests the specification, not the implementation | Ambiguities found later force amendments. We made them visible (SUITE AMENDED, original-suite results in the FINAL REPORT) rather than pretending the first suite was final |
 | Exact-sha verdicts from a clean `git archive` | A verdict on "the branch" or on uncommitted files proves nothing | Every change means a new candidate and a full re-run of every check |
 | One room per stage | Each stage's evidence stands alone, every seat starts the stage with fresh context, and the wait between stages is not counted | The roster is rebuilt each stage, and the coordinator re-sends the ledger |
-| Roster decided per task (bench seats) | Fewer seats per stage means fewer requests against the free tier's rate limit | The coordinator seated no measurer after stage 1 and no auditor in stage 3. |
-| Free open-weight models on NVIDIA's developer tier | $0 for seven of the eight seats | Endpoints are shared and queue-limited (about 40 requests a minute, 503s after 15 s in the queue), and speeds differ (Nemotron about 26 tokens/s, Kimi about 10). This is what made the watchdog necessary |
-| A watchdog process with its own Band identity | A seat whose model call fails ends its turn, and only a mention wakes it again, so one dropped request stalls the band | 511 RESUME posts across the four rooms. They carry no task content, but they are traffic in the room |
+| Roster decided per task (bench seats) | Fewer seats per stage means fewer requests against the free tier's rate limit | In the submitted rooms the coordinator seated no measurer in stage 2. |
+| Free open-weight models on NVIDIA's developer tier | $0 for seven of the eight seats through stage 3, and six of eight on the last day | Endpoints are shared and queue-limited (about 40 requests a minute, 503s after 15 s in the queue), and speeds differ (Nemotron about 26 tokens/s, Kimi about 10). This is what made the watchdog necessary |
+| A watchdog process with its own Band identity | A seat whose model call fails ends its turn, and only a mention wakes it again, so one dropped request stalls the band | 1,381 RESUME posts across the four rooms (117, 104, 265 and 895). They carry no task content, but they are traffic in the room |
 | A host on GitHub Actions in 5.5-hour shifts | The judged run must not depend on a laptop or on codespace hours | Each shift change cuts every turn, so state has to be saved and restored, and two shift deaths had to be diagnosed (section 7) |
 | Generic mandates, linted against every track's vocabulary | The same factory must work on a different problem | Mandates cannot carry track tips. Everything specific has to come from the specification, through the ledger and RULINGs |
 
@@ -267,7 +271,7 @@ dispatch of all four stages, now in `docs/history/` for stages 3 and 4, took 45 
 
 **Money.** $0 billed for the run:
 - The gate ran Claude Code on the operator's existing Claude Pro plan, so there was no
-  per-token bill.
+  per-token bill. On 21 Dec builder-2 joined it on the same plan.
 - The other seats ran on NVIDIA's free developer tier.
 - The host ran on GitHub Actions minutes: the account's included minutes while the
   repository was private, then free minutes once it was made public on 17 Dec at 03:04
@@ -299,21 +303,21 @@ last stage closed (17 Dec 03:41:15), across 144 sessions:
 
 Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier, hosted inference.
 
-**Work per seat**, from the room logs (text posts / tool calls, all four rooms):
+**Work per seat**, from the four submitted room downloads (text posts / tool calls):
 
-| Seat | Text posts | Tool calls |
-|---|---:|---:|
-| coordinator | 212 | 3,837 |
-| verifier | 79 | 1,412 |
-| gate | 75 | 713 |
-| auditor | 71 | 1,817 |
-| builder-2 | 68 | 990 |
-| builder | 45 | 523 |
-| measurer | 8 | 238 |
-| customer | 4 | 140 |
+| Seat | Text posts | Tool calls | Text posts by room (1 / 2 / 3 / 4) |
+|---|---:|---:|---|
+| coordinator | 238 | 1,399 | 64 / 74 / 31 / 69 |
+| gate | 75 | 1,066 | 18 / 24 / 10 / 23 |
+| auditor | 72 | 1,587 | 42 / 19 / 2 / 9 |
+| verifier | 69 | 1,574 | 16 / 27 / 11 / 15 |
+| builder-2 | 61 | 1,283 | 14 / 29 / 8 / 10 |
+| builder | 45 | 523 | 45 / – / – / – |
+| measurer | 26 | 930 | 8 / – / 5 / 13 |
+| customer | 14 | 686 | – / 4 / 4 / 6 |
+| watchdog | 1,381 | 0 | 117 / 104 / 265 / 895 |
 
-Of the coordinator's 3,837 tool calls, 2,916 came in stage 3, when it ran in loops on
-Nemotron (section 7).
+In all, 9,048 tool calls and 5,220 reasoning messages by seats across the four rooms.
 
 ## 7. What failed and how the factory recovered
 
@@ -329,7 +333,7 @@ Nemotron (section 7).
 | Shifts on the host died twice (16 Dec 09:36 and 21:13, exit 143) | The guardian workflow found no shift running | The guardian restarted the chain. Cause found: the daemon restored runtime PIDs from the previous machine and signalled whatever process held those numbers on the new runner. Fixed by starting each run's PIDs in their own range, saving seats only once they were stopped, and only ever killing a PID whose command line is a seat runtime |
 | The GitHub account's included Actions minutes ran out on 17 Dec, so new jobs were refused | The shift did not start | Repository made public with the owner's approval (03:04 UTC); the shift was restarted and the band closed stage 4 |
 | The gate's permission prompt for a cleanup command (`rm -rf` of its own scratch export) | The coordinator saw the pending prompt | The coordinator denied it by itself; nothing waited on a human |
-| In room 1 (15 Dec 20:56) a verifier search over the kit folder returned single lines from the stage-2, stage-3 and stage-4 specifications | `tools/vitro` (`stage_order`), when it was run on this repository after the run | The stage-1 folder was already final (last change 20:34). The lines stayed in that tool result; no seat cited them |
+| In room 1 (15 Dec 20:56) a verifier search over the kit folder returned single lines from the stage-2, stage-3 and stage-4 specifications | `tools/vitro` (`stage_order`), when it was run on this repository after the run. Because those lines entered the record at 20:56, the checker flags every later change to stages 1, 2 and 3 (last changes 15 Dec 23:05, 16 Dec 07:17, 17 Dec 11:01) | Each folder was still final before its own next stage was dispatched (00:19, 07:22, 12:10). The lines stayed in that one tool result; no seat cited them |
 | Room 4 waited almost three days (18 Dec 04:30 to 21 Dec 04:15) | The status branch: no seat progress, provider timeouts on every Kimi call | Seats moved to Qwen4, builder-2 and gate to Claude (mandate commits); builder-2's next candidate was accepted |
 | A late HIGH audit finding in stage 4 (a test-only import racing an in-flight write, inherited from stage 3) | Auditor, reproduced with a script | The gate ruled it non-blocking as a named accepted risk with a fix-forward; it is in the FINAL REPORT |
 
@@ -375,9 +379,12 @@ stage's wake log.
 | 4 | `resume` verifier, builder-2, auditor | 1 + 1 + 1 | Fixed RESUME, as above |
 | 4 | `setmodel` coordinator, builder, auditor | 3 | Applies the mandate's model at once |
 
-The 24 operator RESUMEs carry the same fixed text as the automatic ones. That text says
-"automatic, from the factory watchdog", but these 24 were started by hand. Of the
-watchdog identity's 511 posts, the other 487 were automatic. Model changes to mandates
+The table above covers the first dispatch, whose rooms 1 and 2 are submitted; its stage-3
+and stage-4 rows belong to the rooms now in `docs/history/`. The operator RESUMEs carry the
+same fixed text as the automatic ones. That text says "automatic, from the factory
+watchdog", but these were started by hand. In the four submitted rooms the watchdog posted
+1,381 times; 15 of those were started by hand (1 in room 2, 14 in room 4) and the other
+1,366 were automatic. Model changes to mandates
 during the run are listed in section 2. All other control commands only read state: logs,
 sessions, message windows, PIDs and help text.
 
@@ -455,11 +462,20 @@ Band marked delivered whose turn end it never recorded is counted as open, not f
 holds the factory's own tooling.
 
 **On this repository** (`python tools/vitro/vitro.py verify .`): 9 seats including the
-watchdog, 26,080 messages, 4 dispatches, 96 seat commits in the stage folders (verifier 59,
-builder-2 18, builder 15, measurer 4), no unattributed commit, no self-approved acceptance,
-four seals that pass every check online. It reports two `stage_order` problems, both from
-the room-1 search described in section 7, and seven rejections it could not tie to a later
-change by the authors of the rejected commit.
+watchdog, 26,080 messages, 4 dispatches, 99 seat commits in the stage folders (verifier 59,
+builder-2 20, builder 15, measurer 4, coordinator 1), no unattributed commit, no self-approved acceptance,
+four seals that pass every check online. Its verdict is SERIOUS, from 13 problems:
+- three `stage_order`, all from the room-1 search described in section 7;
+- seven `reject_ignored`: rejections (four relayed by the coordinator) after which the
+  checker found no commit by the rejected commit's authors before the next verdict;
+- three `unsealed_accept`: coordinator and auditor messages in room 2 that name a next step
+  ("issue ACCEPTED 3998b72 … after the audit"). They are not verdicts, and the gate never
+  accepted those commits.
+
+Its header counts every verdict message: 14 ACCEPTED and 23 REJECTED, including the
+coordinator's relays. The distinct gate outcomes are the 4 acceptances and 14 rejected
+candidates above. Its 8 human messages are the 4 dispatches and Band's 4 "joined the
+conversation" notices.
 
 **On three past winning repositories** of the WeAreDevelopers edition (same kit format),
 read as published:
