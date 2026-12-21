@@ -1,0 +1,52 @@
+shift run 50783172011, 2026-12-21T11:51:59Z
+running, stage ?
+--- tick
+running, stage ? | last seat activity 2026-12-14T17:38:32
+--- room  (newest first, watchdog wakes hidden)
+--- gate's latest message, in full
+--- provider errors, last 100
+0
+--- each seat's latest activity in this room (UTC)
+builder 17:38:32 runtime permission requested
+--- wakes (RESUMEs sent, newest last)
+--- control channel output
+--- seat processes
+   01:04:53 /opt/hostedtoolcache/node/26.13.1/x64/bin/claude --print --input-format stream-json --output-format stream-j
+   01:04:51 /opt/hostedtoolcache/node/26.13.1/x64/bin/claude --print --input-format stream-json --output-format stream-j
+--- autopilot.log
+2026-12-18T20:46:43Z running, stage 4
+2026-12-19T02:24:32Z running, stage 4
+2026-12-19T08:01:31Z running, stage 4
+2026-12-19T13:38:55Z running, stage 4
+2026-12-19T19:17:01Z running, stage 4
+2026-12-20T00:54:53Z running, stage 4
+2026-12-20T06:33:07Z running, stage 4
+2026-12-20T12:14:23Z running, stage 4
+2026-12-20T17:51:06Z running, stage 4
+2026-12-20T23:27:51Z running, stage 4
+2026-12-21T05:11:50Z running, stage 4
+2026-12-21T09:27:51Z redo: seats in room 89ec78b7-b2e4-4602-943e-c47dca97dcb7 interrupted
+2026-12-21T09:27:52Z redo from stage 3 on a006423 (S3-MEASURE: post exploited events on their event day); seeds: SEED_4=a0064231dc52c86953b49dea2567db35be68fd60..075a173accbafc47eee2658a4a81d843773c23f7
+2026-12-21T09:31:52Z running, stage ?
+2026-12-21T10:47:59Z running, stage ?
+--- daemon log (no secrets: lines with key/token/credential dropped)
+2026-12-21T11:48:22.623208Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
+2026-12-21T11:48:22.632538Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
+2026-12-21T11:48:29.540700Z  INFO jam_manager::manager: reaper: idle owned runtime stopped (now dormant) peer=verifier session=default-48d477c9-f661-4e0b-aff2-2fbefb845dd9
+2026-12-21T11:48:29.568870Z  INFO jam_manager::manager: reaper: idle owned runtime stopped (now dormant) peer=verifier session=default-3bdb4c9a-49ff-495c-b832-bd64343f1355
+2026-12-21T11:48:29.604423Z  INFO jam_manager::manager: reaper: idle owned runtime stopped (now dormant) peer=verifier session=default-3fbb80d8-fb6a-45bf-bf07-b39f3e6064dd
+2026-12-21T11:48:29.624626Z  INFO jam_manager::manager: reaper: idle owned runtime stopped (now dormant) peer=verifier session=default-cd9919e0-b4b8-415b-9e79-38638bb502c5
+2026-12-21T11:48:44.530900Z  INFO jam_manager::manager: reaper: idle owned runtime stopped (now dormant) peer=verifier session=default-52c487e3-40e1-4661-9697-07726432a395
+2026-12-21T11:48:44.548651Z  INFO jam_manager::manager: reaper: idle owned runtime stopped (now dormant) peer=verifier session=default-6ea6b3f7-04ea-4b88-94e3-00e4af360e66
+2026-12-21T11:48:44.569149Z  INFO jam_manager::manager: reaper: idle owned runtime stopped (now dormant) peer=verifier session=default-b2685920-9d98-4f93-b231-8e85b9505a1c
+2026-12-21T11:48:44.587154Z  INFO jam_manager::manager: reaper: idle owned runtime stopped (now dormant) peer=verifier session=default-4855eb23-5671-4f47-8ad9-cfaa4a917035
+2026-12-21T11:48:59.530979Z  INFO jam_manager::manager: reaper: idle owned runtime stopped (now dormant) peer=verifier session=default-89ec78b7-b2e4-4602-943e-c47dca97dcb7
+2026-12-21T11:49:34.872205Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
+2026-12-21T11:49:34.880700Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
+2026-12-21T11:49:34.888743Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
+2026-12-21T11:50:47.075460Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
+2026-12-21T11:50:47.084026Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
+2026-12-21T11:50:47.092288Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
+2026-12-21T11:51:59.244676Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
+2026-12-21T11:51:59.253739Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
+2026-12-21T11:51:59.262464Z  WARN jam_daemon: local IPC request failed status=500 error_kind="internal"
