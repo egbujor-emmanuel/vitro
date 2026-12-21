@@ -309,3 +309,4 @@
 309 resume auditor
 310 bhelp permissions
 311 bhelp permissions list
+314 diag
