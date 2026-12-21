@@ -323,3 +323,6 @@
 325 bhelp agent
 326 bhelp runtime
 327 brt status coordinator
+328 brt host-cleanup-check coordinator
+329 brt continuity-recovery coordinator
+330 brt host-restart coordinator
