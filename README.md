@@ -1,6 +1,6 @@
 # VITRO
 
-**Team:** VITRO · **Track:** Exposure · **Event:** Dark Factory hackathon (Starfield Labs × BAND), December 2026
+**Team:** Attrito · **Track:** Exposure · **Event:** Dark Factory hackathon (Starfield Labs × BAND), December 2026
 
 VITRO is an eight-seat band in Band Desktop that turns one specification into an accepted
 service, with no human in the room after each stage's single dispatch message. One seat
