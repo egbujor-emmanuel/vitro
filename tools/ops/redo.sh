@@ -25,6 +25,8 @@ if [ "$RUN_TAG" = "$TAG" ]; then echo "redo $TAG is already live"; exit 0; fi
 ARCH=/home/vscode/archive-r1
 SRC=$ARCH/judged
 [ -d "$SRC/.git" ] || { echo "no archived result repository at $SRC"; exit 1; }
+# A later redo's commits live in the live repository: bring them into the archive (read-only for it).
+if [ -d "$WORK/judged/.git" ]; then git -C "$SRC" fetch -q "$WORK/judged" "+refs/heads/*:refs/live/$(date -u +%Y%m%dT%H%M%S)/*" || true; fi
 git -C "$SRC" cat-file -e "$BASE^{commit}" || { echo "base $BASE not found"; exit 1; }
 seeds=()
 for s in "$@"; do
