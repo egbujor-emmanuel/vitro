@@ -326,3 +326,5 @@
 328 brt host-cleanup-check coordinator
 329 brt continuity-recovery coordinator
 330 brt host-restart coordinator
+331 sessions coordinator
+332 bhelp agent
