@@ -281,3 +281,5 @@
 281 killrt coordinator
 282 resume coordinator
 283 lastpost builder-2
+284 dlog coordinator
+285 diag
