@@ -93,7 +93,17 @@ while read -r id cmd seat arg rest; do
       # read-only: where Band keeps runtime-preparation state (file names only, no contents)
       d="${JAM_CONFIG_DIR:-$HOME/.jam}"; echo "dir $d"
       find "$d" -maxdepth 6 \( -iname "*prep*" -o -iname "*cleanup*" -o -iname "*${seat:-coordinator}*" \) 2>/dev/null | head -40
-      ls -la "$d" 2>&1 | head -30 ;;
+      ls -la "$d" 2>&1 | head -30; find "$d/cfg" "$d/locks" -maxdepth 4 2>/dev/null | head -60
+      for f in $(find "$d/cfg" -maxdepth 4 -name "*.db" -o -maxdepth 4 -name "*.sqlite*" 2>/dev/null); do
+        echo "db $f"; python3 - "$f" "${seat:-coordinator}" <<'PY' 2>&1 | head -40
+import sqlite3,sys
+c=sqlite3.connect("file:"+sys.argv[1]+"?mode=ro",uri=True)
+for (t,) in c.execute("select name from sqlite_master where type='table'"):
+    cols=[r[1] for r in c.execute(f"pragma table_info('{t}')")]
+    n=c.execute(f"select count(*) from '{t}'").fetchone()[0]
+    print(t,n,cols[:12])
+PY
+      done ;;
     bhelp)
       # help for any band subcommand, e.g. "bhelp room messages"
       timeout 30 band ${seat:-} ${arg:-} -h 2>&1 | head -40 ;;
