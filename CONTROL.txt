@@ -292,3 +292,7 @@
 292 bhelp
 293 bhelp runtime
 294 bhelp agent
+295 update
+296 bhelp runtime continuity-recovery
+297 bhelp runtime host-restart
+298 brt continuity-recovery coordinator
