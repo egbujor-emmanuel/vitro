@@ -11,7 +11,7 @@ cmds="${1:?commands file}"; done_ids="${2:?done file}"
 touch "$done_ids"
 seat_ok() { case " $SEATS " in *" $1 "*) return 0;; esac; echo "unknown seat '$1'"; return 1; }
 
-while read -r id cmd seat arg rest; do
+while read -r id cmd seat arg _; do
   [ -n "$id" ] && [ "${id#\#}" = "$id" ] || continue
   grep -qxF "$id" "$done_ids" && continue
   echo "$id" >> "$done_ids"
@@ -90,10 +90,7 @@ while read -r id cmd seat arg rest; do
     rhelp)
       timeout 30 band runtime "${seat:-interrupt}" -h 2>&1 | head -30 ;;
     update)
-      git -C "$here/../.." update-index --no-assume-unchanged $(git -C "$here/../.." ls-files -v | awk '/^h /{print $2}') 2>/dev/null
-      git -C "$here/../.." checkout -q -- . 2>/dev/null
-      git -C "$here/../.." pull -q --ff-only origin main 2>&1 | tail -2; git -C "$here/../.." log --oneline -1
-      bash "$here/hide_submission.sh" ;;
+      git -C "$here/../.." pull -q --ff-only origin main 2>&1 | tail -2; git -C "$here/../.." log --oneline -1 ;;
     seats)
       (cd "$here/../.." && timeout 600 bash tools/seats.sh /workspaces 2>&1 | grep -E "^[a-z0-9-]+: ")
       bash "$here/thread_models.sh" ;;
@@ -135,28 +132,6 @@ while read -r id cmd seat arg rest; do
       seat_ok "$seat" || continue
       case "$arg" in [0-2][0-9]:[0-5]) ;; *) echo "window needs HH:M, e.g. 21:1"; continue ;; esac
       timeout 600 python3 "$here/window.py" "$ROOM" "$seat" "$arg" 2>&1 | head -60 | cut -c1-280 ;;
-    pushjudged)
-      # read-only for the run: copy the judged repository's main to the redo-judged branch, for checks run outside the band
-      a="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STATUS_TOKEN" | base64 -w0)"
-      git -C "$REPO" -c http.extraheader="$a" push -q -f "https://github.com/$GITHUB_REPOSITORY" main:refs/heads/redo-judged 2>&1 | grep -viE "token|auth|key" | tail -3
-      echo "redo-judged = $(git -C "$REPO" rev-parse --short main)" ;;
-    redo)
-      # redo the judged run from stage <seat> on commit <arg>, then optional seeds (tools/ops/redo.sh)
-      # shellcheck disable=SC2086
-      timeout 900 bash "$here/redo.sh" "$seat" "$arg" $rest 2>&1 | grep -viE "key|token|secret" | tail -20 | cut -c1-220
-      . "$OPS/current.env" 2>/dev/null; echo "live room: ${ROOM:-none}" ;;
-    openstage)
-      # open stage <arg> of the live run, only when no stage room is live yet; prints why it fails
-      if [ -n "${ROOM:-}" ]; then echo "a stage room is already live ($ROOM); not opening another"; continue; fi
-      echo "-- seats log before"; tail -8 "$OPS/seats-s${seat:-1}.log" 2>/dev/null | grep -viE "key|token|secret" | cut -c1-220
-      timeout 900 bash "$here/stage.sh" "${seat:-1}" --post 2>&1 | grep -viE "key|token|secret" | tail -30 | cut -c1-220
-      . "$OPS/current.env" 2>/dev/null; echo "live room: ${ROOM:-none}" ;;
-    runinfo)
-      # which run and stage are live, read-only: run.env, current.env, the autopilot log, the archive
-      for f in run.env current.env autopilot.state; do echo "-- $f"; cat "$OPS/$f" 2>/dev/null; done
-      echo "-- autopilot.log"; tail -25 "$OPS/autopilot.log" 2>/dev/null | cut -c1-250
-      echo "-- band-work"; ls "$WORK"; echo "-- archive"; ls /home/vscode/archive-* 2>/dev/null | head -20
-      echo "-- rooms"; timeout 60 band room list 2>/dev/null | grep -i vitro | head -20 | cut -c1-160 ;;
     acts)
       # what one seat has been doing in the room: its latest tool calls and thoughts, newest first
       seat_ok "$seat" || continue

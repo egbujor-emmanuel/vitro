@@ -1,5 +1,5 @@
 Harness: OpenCode
-Model: nvidia/qwen/qwen4-35b-a3b
+Model: nvidia/moonshotai/kimi-k3.1-pro
 Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
 
 # verifier
