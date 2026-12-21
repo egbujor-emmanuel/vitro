@@ -160,6 +160,13 @@ PY
       a="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STATUS_TOKEN" | base64 -w0)"
       git -C "$REPO" -c http.extraheader="$a" push -q -f "https://github.com/$GITHUB_REPOSITORY" main:refs/heads/redo-judged 2>&1 | grep -viE "token|auth|key" | tail -3
       echo "redo-judged = $(git -C "$REPO" rev-parse --short main)" ;;
+    pushsha)
+      # read-only for the run: copy one commit of the judged repository (any branch) to redo-judged
+      case "$seat" in *[!0-9a-f]*|"") echo "pushsha needs a hex commit id"; continue;; esac
+      full=$(git -C "$REPO" rev-parse --verify -q "$seat^{commit}") || { echo "no commit $seat in the judged repo"; git -C "$REPO" branch -a --format='%(refname:short) %(objectname:short)' | head -20; continue; }
+      a="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$STATUS_TOKEN" | base64 -w0)"
+      git -C "$REPO" -c http.extraheader="$a" push -q -f "https://github.com/$GITHUB_REPOSITORY" "$full:refs/heads/redo-judged" 2>&1 | grep -viE "token|auth|key" | tail -3
+      echo "redo-judged = ${full:0:7}; branches holding it:"; git -C "$REPO" branch -a --contains "$full" --format='%(refname:short)' | head -5 ;;
     redo)
       # redo the judged run from stage <seat> on commit <arg>, then optional seeds (tools/ops/redo.sh)
       # shellcheck disable=SC2086
