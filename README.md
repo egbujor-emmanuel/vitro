@@ -5,11 +5,21 @@
 VITRO is an eight-seat band in Band Desktop that turns one specification into an accepted
 service, with no human in the room after each stage's single dispatch message. One seat
 writes the product. Another writes an independent test suite and seals it before it reads
-any product file. A third seat, on a different model family from every writer, accepts or
-rejects an exact commit using only evidence it reproduces itself.
+any product file. A gate accepts or rejects an exact commit using only evidence it
+reproduces itself, including the simulator's own player run against the service.
 
-The band took Exposure through **all four stages**: four rooms, four ACCEPTED commits, 11
-rejected candidates on the way, 45 h 22 m of seat time in total.
+VITRO also ships the tool that checks all of this: [`tools/vitro`](tools/vitro), a reader for
+any Band room download plus its git history. It reports who did the work, whether a human
+spoke after a dispatch, whether a later spec reached the room early, who approved what, and
+whether a seat approved its own work. It seals each acceptance in Sigstore's public Rekor log.
+
+The band took Exposure through **all four stages**, with four rooms and four ACCEPTED commits.
+
+| | |
+|---|---|
+| Room replay and checker report | **<https://egbujor-emmanuel.github.io/vitro/>** |
+| Seals of the four acceptances (Rekor) | [4526823872](https://search.sigstore.dev/?logIndex=4526823872) · [4526824567](https://search.sigstore.dev/?logIndex=4526824567) · [4526825415](https://search.sigstore.dev/?logIndex=4526825415) · [4526826282](https://search.sigstore.dev/?logIndex=4526826282) |
+| Demo video | in the submission |
 
 ## How to test
 
@@ -34,22 +44,36 @@ docker run --rm -e PORT=8080 -p 8080:8080 vitro-stage4
 ```
 
 Then open <http://localhost:8080/dashboard>. `GET /health` returns 200 once the service is
-ready. Without Docker: `node stage-4/server.js`.
+ready. Without Docker: `node stage-4/server.js`. Each `stage-N/RUN.md` gives the exact
+commands for that stage, and every stage folder builds and runs on its own.
 
-Every stage folder builds and runs on its own the same way. Each `stage-N/RUN.md` gives the
-exact commands for that stage.
+**3. Check the room and the history with VITRO** (Python 3.12+, `pip install cryptography`)
 
-## The run
+```sh
+python tools/vitro/vitro.py verify .              # one line per section, then CLEAN / CHECK / SERIOUS
+python tools/vitro/vitro.py seals . --online      # re-checks the four seals against Rekor
+python tools/vitro/vitro.py page . report.html    # the page published at the link above
+python tools/vitro/vitro.py verify <any other submission>
+```
 
-| Stage | Room | Dispatch (UTC) | Gate ACCEPTED | Seat span | Candidates rejected | Accepted commit |
-|---|---|---|---|---|---|---|
-| 1 | [`room-1.json`](room-1.json) | 15 Dec 07:27:56 | 15 Dec 23:39:47 | 16 h 53 m | 4 | `435dcd5` |
-| 2 | [`room-2.json`](room-2.json) | 16 Dec 00:19:04 | 16 Dec 06:58:56 | 7 h 22 m | 5 | `c571ffd` |
-| 3 | [`room-3.json`](room-3.json) | 16 Dec 07:22:49 | 16 Dec 17:56:57 | 13 h 19 m | 2 | `494214c` |
-| 4 | [`room-4.json`](room-4.json) | 16 Dec 19:41:30 | 17 Dec 02:30:07 | 7 h 49 m | 0 | `13958c2` |
+## The submitted run
 
-Each room holds exactly one human message: the stage's dispatch. Everything after it is
-the seats talking to each other through `@handle` mentions.
+| Stage | Room | Dispatch (UTC) | Gate ACCEPTED | Candidates rejected | Accepted commit |
+|---|---|---|---|---|---|
+| 1 | [`room-1.json`](room-1.json) | 15 Dec 07:27:56 | 15 Dec 23:39:47 | 4 | `435dcd5` |
+| 2 | [`room-2.json`](room-2.json) | 16 Dec 00:19:04 | 16 Dec 06:58:56 | 5 | `c571ffd` |
+| 3 | [`room-3.json`](room-3.json) | 17 Dec 05:36:26 | 17 Dec 11:53:34 | 2 | `400cb3b` |
+| 4 | [`room-4.json`](room-4.json) | 17 Dec 12:10:59 | 21 Dec 07:07:37 | 3 | `075a173` |
+
+Each room holds exactly one human message, the stage's dispatch, plus Band's "joined the
+conversation" notice. Stages 3 and 4 are the band's second dispatch of those stages. The
+first run's stage-3 and stage-4 services passed the shipped checks but not the simulator's
+own player (its stage-4 service answered after the 1-second limit), so the factory gained an
+end-to-end play rule (FACTORY.md §8) and both stages were dispatched again in fresh rooms. The first dispatches' rooms are kept in [`docs/history/`](docs/history/), and the git
+history holds both lines.
+
+On the stage-4 acceptance the gate ran the kit's harness in isolated mode (stages 1–4 pass),
+81 independent tests, the simulator's own player on every profile, and 14 planted faults.
 
 ## Where to look
 
@@ -61,6 +85,7 @@ the seats talking to each other through `@handle` mentions.
 | The one message a human sent per stage | [`DISPATCH.md`](DISPATCH.md) |
 | The full conversation of each stage | `room-1.json` … `room-4.json` |
 | The built service, one complete folder per stage | `stage-1/` … `stage-4/` |
+| The checker, its specification, and the seals | [`tools/vitro/`](tools/vitro/), [`specs/verifier/`](specs/verifier/), [`.vitro/seals.jsonl`](.vitro/seals.jsonl) |
 | Token use per model, from the kit's `harness usage` | [`usage.json`](usage.json) |
 | The machine that runs the band on GitHub Actions, and its watchdog | [`tools/`](tools/), [`.github/workflows/`](.github/workflows/) |
 
@@ -69,9 +94,12 @@ the seats talking to each other through `@handle` mentions.
 - **The suite comes before the product.** The verifier writes and seals its tests from the
   specification alone, then runs them on exact commit SHAs.
 - **Acceptance is reproduced, not reported.** The gate exports the candidate commit into a
-  clean directory, rebuilds it, reruns every suite and plays the stage end to end before it
-  says ACCEPTED.
-- **The tests are tested.** On the stage-4 acceptance the gate planted 15 defects in
-  throwaway copies of the product; the final suite caught all 15.
-- **No silent hand-offs.** Every CANDIDATE, SUITE AMENDED, AUDIT, RULING, ACCEPTED and
-  REJECTED is a room message with the exact commit it refers to.
+  clean directory, rebuilds it, reruns every suite and plays the simulator end to end before
+  it says ACCEPTED.
+- **The tests are tested.** The gate plants defects in throwaway copies of the product and
+  checks that the suites catch them.
+- **The roster is decided at runtime.** The coordinator adds only the seats a stage needs and
+  says why in its ROSTER message: no customer seat in stage 1, which has no interface.
+- **The record is checkable by anyone.** `tools/vitro` ties every commit to a seat, every
+  verdict to the commit it names, and every stage folder's last change to the moment the next
+  spec reached the room. The seals fix the four acceptances in a public log.

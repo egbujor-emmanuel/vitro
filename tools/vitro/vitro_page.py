@@ -53,7 +53,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 .mono{font-family:ui-monospace,"JetBrains Mono",Consolas,monospace;font-size:12.5px;word-break:break-all}
 .pill{display:inline-block;padding:1px 8px;border-radius:999px;font-size:12px;border:1px solid var(--line);color:var(--muted)}
 .yes{color:var(--ok)}.no{color:var(--bad)}.na{color:var(--muted)}
-select,button{background:#0b1013;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit}
+select,button{max-width:100%;background:#0b1013;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit}
 select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 ul.problems{list-style:none;padding:0;margin:10px 0 0}ul.problems li{padding:8px 0;border-bottom:1px solid var(--line)}
 .code{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--muted)}
@@ -159,11 +159,15 @@ def _timeline(rep: dict, msgs_by_seat: dict) -> str:
         t = _t(h["at"])
         if t and t0 <= t <= t1:
             out.append(f'<circle cx="{x(t):.1f}" cy="{hy}" r="4" fill="#f87171"><title>human {e(h["at"])}</title></circle>')
+    at_time: dict = {}
     for s in rep["stages"]:
         t = _t(s["material_at"])
         if t and t0 <= t <= t1:
-            out.append(f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="8" y2="{height - 14}" stroke="#7dd3fc" stroke-dasharray="4 4"/>'
-                       f'<text x="{x(t) + 4:.1f}" y="{height - 4}" fill="#7dd3fc" font-size="12">stage {s["stage"]} spec</text>')
+            at_time.setdefault(t, []).append(str(s["stage"]))
+    for t, nums in sorted(at_time.items()):
+        label = ("stage " if len(nums) == 1 else "stages ") + ", ".join(nums) + " spec text"
+        out.append(f'<line x1="{x(t):.1f}" x2="{x(t):.1f}" y1="8" y2="{height - 14}" stroke="#7dd3fc" stroke-dasharray="4 4"/>'
+                   f'<text x="{x(t) + 4:.1f}" y="{height - 4}" fill="#7dd3fc" font-size="12">{label}</text>')
     out.append("</svg>")
     return ('<section data-testid="timeline" aria-labelledby="h-tl"><h2 id="h-tl">Timeline</h2>'
             f'<p class="sub">{e(rep["seats"][0]["first_activity"] if rep["seats"] else "")} to {e(fmt(t1))}. '

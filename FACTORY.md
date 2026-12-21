@@ -3,27 +3,29 @@
 VITRO is a band of eight seats in Band Desktop that turns one specification into an
 accepted service. Nobody types into the room after the stage's single dispatch message.
 One seat writes the product. A second seat writes an independent test suite and seals it
-before it reads any product file. A third seat, on a different model family from every
-writer, accepts or rejects an exact commit using only evidence it reproduces itself.
-Bench seats join only when the task calls for them.
+before it reads any product file. A gate accepts or rejects an exact commit using only
+evidence it reproduces itself, including the simulator's own player run against the
+service. Bench seats join only when the task calls for them.
 
-In the judged run the band took the Exposure track through all four stages in four rooms,
-with one dispatch per stage and no other human message in any room.
+The band took the Exposure track through all four stages in four rooms, with one dispatch
+per room and no other human message in any room. Stages 3 and 4 are the band's second
+dispatch of those stages (section 8).
 
 | Stage | Room (download) | Dispatch (UTC) | Gate ACCEPTED | STAGE CLOSED | Seat span | Candidates rejected | Accepted commit |
 |---|---|---|---|---|---|---|---|
 | 1 | `room-1.json` | 15 Dec 07:27:56 | 15 Dec 23:39:47 | 16 Dec 00:10:57 | 16 h 53 m | 4 | `435dcd5` |
-| 2 | `room-2.json` | 16 Dec 00:19:04 | 16 Dec 06:58:56 | 16 Dec 07:20:07 | 7 h 22 m | 5 | `c571ffd` |
-| 3 | `room-3.json` | 16 Dec 07:22:49 | 16 Dec 17:56:57 | 16 Dec 19:32:03 | 13 h 19 m | 2 | `494214c` |
-| 4 | `room-4.json` | 16 Dec 19:41:30 | 17 Dec 02:30:07 | 17 Dec 02:48:59 | 7 h 49 m | 0 | `13958c2` |
+| 2 | `room-2.json` | 16 Dec 00:19:04 | 16 Dec 06:58:56 | 16 Dec 07:20:07 | 7 h 21 m | 5 | `c571ffd` |
+| 3 | `room-3.json` | 17 Dec 05:36:26 | 17 Dec 11:53:34 | 17 Dec 12:07:54 | 7 h 56 m | 2 | `400cb3b` |
+| 4 | `room-4.json` | 17 Dec 12:10:59 | 21 Dec 07:07:37 | — | 94 h 30 m | 3 | `075a173` |
 
-The seat span is the time from a room's first seat message to its last, which is how the
-kit measures delivery time. The four spans add up to **45 h 22 m**. From the first
-dispatch to the last FINAL REPORT (17 Dec 03:30:01) took 44 h 03 m of wall clock.
+The seat span is the time from a room's first seat activity to its last, which is how the
+kit measures delivery time; `tools/vitro` computes it from the downloads. The four spans add
+up to **126 h 41 m**. Stage 4's span holds a stall of almost three days, when the free model
+endpoint its seats ran on stopped answering (section 7), and the watchdog's automatic
+RESUME posts after the acceptance.
 
-In the room logs the gate rejected 11 candidates and accepted 4. On the stage-4
-acceptance it planted 15 defects in throwaway copies of the product. The final suite
-caught all 15.
+In the four rooms the gate rejected 14 candidates and accepted the four above. Each
+acceptance is sealed in Sigstore's public Rekor log (section 11).
 
 ## Contents
 
@@ -79,16 +81,16 @@ vocabulary the kit ships, so a mandate cannot quietly name the problem it is sol
 
 ## 2. Seats
 
-| Seat | Owns | Harness | Model at the end of the run | Stages active |
+| Seat | Owns | Harness (end of run) | Model at the end of the run | Rooms active |
 |---|---|---|---|---|
-| coordinator | requirements ledger, routing, RULINGs, closure, FINAL REPORT | OpenCode | `nvidia/moonshotai/kimi-k3.1-pro` | 1 2 3 4 |
-| builder | one work item of product code at a time, as a CANDIDATE | OpenCode | `nvidia/moonshotai/kimi-k3.1-pro` | 1 |
-| builder-2 | a second, disjoint or competing product stream | OpenCode | `nvidia/moonshotai/kimi-k3.1-pro` | 1 2 3 4 |
-| verifier | the independent suite, sealed before reading any product file | OpenCode | `nvidia/moonshotai/kimi-k3.1-pro` | 1 2 3 4 |
+| coordinator | requirements ledger, routing, RULINGs, closure, FINAL REPORT | OpenCode | `nvidia/qwen/qwen4-35b-a3b` | 1 2 3 4 |
+| builder | one work item of product code at a time, as a CANDIDATE | OpenCode | `nvidia/qwen/qwen4-35b-a3b` | 1 |
+| builder-2 | a second, disjoint or competing product stream | Claude Code | `claude-sonnet-5-5`, effort high | 1 2 3 4 |
+| verifier | the independent suite, sealed before reading any product file | OpenCode | `nvidia/qwen/qwen4-35b-a3b` | 1 2 3 4 |
 | gate | the only ACCEPTED or REJECTED, on an exact commit, from reproduced evidence | Claude Code | `claude-sonnet-5-5`, effort high | 1 2 3 4 |
-| auditor | findings on persistence, concurrency, security and money-like invariants | OpenCode | `nvidia/moonshotai/kimi-k3.1-pro` | 1 2 4 |
-| measurer | a separate baseline, public and holdout inputs, SCORE on an exact commit | OpenCode | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` | 1 |
-| customer | what a user sees, at three widths, with measured contrast | OpenCode | `nvidia/nvidia/nemotron-3-ultra-550b-a55b` | 2 |
+| auditor | findings on persistence, concurrency, security and money-like invariants | OpenCode | `nvidia/qwen/qwen4-35b-a3b` | 1 2 3 4 |
+| measurer | a separate baseline, public and holdout inputs, SCORE on an exact commit | OpenCode | `nvidia/qwen/qwen4-35b-a3b` | 1 3 4 |
+| customer | what a user sees, at three widths, with measured contrast | OpenCode | `nvidia/qwen/qwen4-35b-a3b` | 2 3 4 |
 | watchdog | not a seat: a process that posts one fixed RESUME message | none | none | 1 2 3 4 |
 
 The coordinator picks the roster for each stage and explains it in its ROSTER message
@@ -100,8 +102,13 @@ for disjoint files or competing candidates. In this run the rosters were:
 - **Stage 1:** core seats plus auditor and measurer. builder-2 joined later as a
   competing builder.
 - **Stage 2:** builder-2 as sole builder, plus customer and auditor.
-- **Stage 3:** core seats only.
-- **Stage 4:** core seats plus auditor.
+- **Stage 3 (room 3):** builder-2, verifier, gate, plus measurer, customer and auditor. The
+  measurer rule now also holds when the task ships a simulator, and a later stage inherits
+  the conditions of the stages it widens (section 8).
+- **Stage 4 (room 4):** the same roster as stage 3.
+
+Each seat joins the room at the moment the coordinator adds it (the `participant` events in
+each room download), so the roster is visible in the record, not only in the ROSTER text.
 
 The seats' models changed during the judged run, because the free endpoints differ a lot
 in speed, queueing and how well each model follows a role. Every change was made in a
@@ -119,6 +126,19 @@ of the mandate change.
 | auditor | MiniMax → Kimi (16 Dec 12:02) → Nemotron (13:32) → Kimi (17 Dec 01:40, applied by `setmodel`) |
 | measurer | Kimi throughout its active stage. A Qwen4 35B line was written and reverted before it was applied |
 | customer | MiniMax throughout its active stage (2) |
+
+Rooms 3 and 4 (17 to 21 Dec), as committed to `mandates/` on the `ops` branch:
+
+| When (UTC) | Change |
+|---|---|
+| 17 Dec 04:38, before room 3 | measurer and customer on Kimi K3.1 Pro; the end-to-end play rule (section 8) |
+| 17 Dec 16:12, room 4 | gate from Claude Code (Sonnet 5.5) to OpenCode on Kimi K3.1 Pro; the gate's end-to-end play must use the simulator's own player |
+| 21 Dec 04:29, room 4 | every OpenCode seat from Kimi to Qwen4 35B A3B: the Kimi endpoint had stopped answering |
+| 21 Dec 04:53, room 4 | builder-2 and gate to Claude Code, Claude Sonnet 5.5, effort high |
+
+The stage-4 commit the gate accepted, `075a173`, was written by builder-2 on Claude and
+accepted by the gate on Claude. Every earlier acceptance paired an open-weight writer with a
+Claude gate.
 
 The mandates are generic. They say how a seat works, not what it builds. The judged task
 came only from the dispatch and the specification file the dispatch names.
@@ -212,6 +232,12 @@ logs.
 - **Restart and replay.** The gate killed the stage-4 service with `kill -9` and restarted
   it three times. It replayed earlier idempotency keys and made about 600 historical
   reads, with 0 differences. An export/import round trip also gave 0 differences.
+- **The simulator's own player decides (rooms 3 and 4).** The stage-4 gate rejected three
+  candidates (`42a6301`, `ecef91e`, `9214a2e`), each with a reproduction. Its ACCEPTED on
+  `075a173` lists: the kit's harness in isolated mode with stages 1 to 4 passing, 81
+  independent tests passing, the measurer's public bench from 150 to 0 and holdout from 140
+  to 0 with 0 rule breaks, the simulator's player on every profile with a clean audit, and
+  14 planted faults (12 caught by the suites, 2 found invalid as probes).
 - **Audits that are ruled on, not just filed.** The auditor's stage-4 findings were each
   ruled on with code citations. One late HIGH finding was carried as a named, accepted
   risk with a fix-forward, not hidden: a test-only import racing an in-flight write,
@@ -221,7 +247,7 @@ logs.
 
 | Choice | Why | What it cost |
 |---|---|---|
-| The gate runs on a different model family (Claude) from every writer (open-weight models) | A builder's blind spots are not shared by the seat that judges it | Claude Pro session limits allow only one seat on Claude. In a rehearsal with four Claude seats, all four hit the 5-hour limit within 34 minutes |
+| The gate runs on a different model family from the writer it judges (Claude against open-weight models) for every acceptance up to stage 3 | A builder's blind spots are not shared by the seat that judges it | Claude Pro session limits allow only one Claude seat for long stretches; in a rehearsal with four Claude seats, all four hit the 5-hour limit within 34 minutes. On the last day, with the free Kimi endpoint down, builder-2 and the gate both ran on Claude, so the final stage-4 acceptance paired two Claude seats |
 | The verifier seals its suite before reading product files | The suite tests the specification, not the implementation | Ambiguities found later force amendments. We made them visible (SUITE AMENDED, original-suite results in the FINAL REPORT) rather than pretending the first suite was final |
 | Exact-sha verdicts from a clean `git archive` | A verdict on "the branch" or on uncommitted files proves nothing | Every change means a new candidate and a full re-run of every check |
 | One room per stage | Each stage's evidence stands alone, every seat starts the stage with fresh context, and the wait between stages is not counted | The roster is rebuilt each stage, and the coordinator re-sends the ledger |
@@ -233,10 +259,11 @@ logs.
 
 ## 6. Measured time and model spend
 
-**Time.** The delivery time across the four rooms is 45 h 22 m (seat spans, table above),
-and the wall clock from first dispatch to last FINAL REPORT is 44 h 03 m. Stage 1 is the
-longest: in its first hours the factory moved from a codespace to the GitHub Actions host,
-and the first builder had to be replaced.
+**Time.** The delivery time across the four submitted rooms is 126 h 41 m (seat spans,
+table above). Room 4 alone is 94 h 30 m: its seats made the three rejected candidates in
+the first 16 hours, then the NVIDIA endpoint for Kimi K3.1 Pro stopped answering, and the
+stage waited until the seats moved to Qwen4 and Claude on 21 Dec (section 2). The first
+dispatch of all four stages, now in `docs/history/` for stages 3 and 4, took 45 h 22 m.
 
 **Money.** $0 billed for the run:
 - The gate ran Claude Code on the operator's existing Claude Pro plan, so there was no
@@ -246,7 +273,10 @@ and the first builder had to be replaced.
   repository was private, then free minutes once it was made public on 17 Dec at 03:04
   UTC.
 
-**Tokens.** The Claude Code gate (`usage.json`, from the kit's `harness usage`, limited to
+**Tokens.** The tables below cover the first dispatch of the four stages (15 to 17 Dec).
+The token use of rooms 3 and 4 stayed on the factory host and is not in these tables.
+
+The Claude Code gate (`usage.json`, from the kit's `harness usage`, limited to
 the four gate sessions of the judged run, 15 Dec 07:36 to 17 Dec 03:30 UTC; rehearsal and
 setup sessions left out with `--exclude`):
 
@@ -299,6 +329,8 @@ Nemotron (section 7).
 | Shifts on the host died twice (16 Dec 09:36 and 21:13, exit 143) | The guardian workflow found no shift running | The guardian restarted the chain. Cause found: the daemon restored runtime PIDs from the previous machine and signalled whatever process held those numbers on the new runner. Fixed by starting each run's PIDs in their own range, saving seats only once they were stopped, and only ever killing a PID whose command line is a seat runtime |
 | The GitHub account's included Actions minutes ran out on 17 Dec, so new jobs were refused | The shift did not start | Repository made public with the owner's approval (03:04 UTC); the shift was restarted and the band closed stage 4 |
 | The gate's permission prompt for a cleanup command (`rm -rf` of its own scratch export) | The coordinator saw the pending prompt | The coordinator denied it by itself; nothing waited on a human |
+| In room 1 (15 Dec 20:56) a verifier search over the kit folder returned single lines from the stage-2, stage-3 and stage-4 specifications | `tools/vitro` (`stage_order`), when it was run on this repository after the run | The stage-1 folder was already final (last change 20:34). The lines stayed in that tool result; no seat cited them |
+| Room 4 waited almost three days (18 Dec 04:30 to 21 Dec 04:15) | The status branch: no seat progress, provider timeouts on every Kimi call | Seats moved to Qwen4, builder-2 and gate to Claude (mandate commits); builder-2's next candidate was accepted |
 | A late HIGH audit finding in stage 4 (a test-only import racing an in-flight write, inherited from stage 3) | Auditor, reproduced with a script | The gate ruled it non-blocking as a named accepted risk with a fix-forward; it is in the FINAL REPORT |
 
 ## 8. Operator actions during the judged run
@@ -307,8 +339,25 @@ The rubric says the dispatch should be the only human input. This is everything 
 operator did between the first dispatch and the last FINAL REPORT, so it can be weighed.
 
 **In the rooms.** Each room has exactly one human message: its dispatch (`room-N.json`,
-`senderType` User). The operator asked no questions, gave no hints, approvals or reviews,
-and reran nothing.
+`senderType` User, besides Band's "joined the conversation" notice). The operator asked no
+questions and gave no hints, approvals or reviews in any room.
+
+**Stages 3 and 4 were dispatched a second time.** The first dispatch of all four stages
+ended on 17 Dec 03:31 with four acceptances. Run against the simulator's own player, the
+first stage-3 and stage-4 services did not play clean: stage 4 answered `POST /plans` after
+the 1-second limit. The factory then gained one generic rule in the gate, builder and
+measurer mandates: when the task ships a simulator or end-to-end player, run it at its
+default size on every profile, and treat a rule break, a late answer or a misreport as a
+blocking defect. `tools/ops/redo.sh` reset the result repository to `56d6bbc`, the last
+commit of the first stage 3, and dispatched stage 3 in a new room at 05:36 (a first room
+opened at 05:12 was abandoned after 24 minutes and is kept as
+`docs/history/stage-3-first-redo-attempt-room.json`). Stage 4 followed in its own room once
+stage 3 was accepted, starting from the first dispatch's opening stage-4 work: five seat
+commits (builder-2's baseline copy and the verifier's sealed suite with its four
+amendments), re-applied by the script with their seat authors and original dates, and the
+operator as committer. Run
+1's rooms 3 and 4 are `docs/history/run-1-room-3.json` and `run-1-room-4.json`, and both
+lines of commits are in the history (`git log --graph`).
 
 **Outside the rooms, through the control branch.** Every command and its commit time is in
 the history of the `factory-control` branch, and every action on a seat is in that
@@ -331,6 +380,16 @@ The 24 operator RESUMEs carry the same fixed text as the automatic ones. That te
 watchdog identity's 511 posts, the other 487 were automatic. Model changes to mandates
 during the run are listed in section 2. All other control commands only read state: logs,
 sessions, message windows, PIDs and help text.
+
+Rooms 3 and 4, from the `factory-control` branch:
+
+| Room | Action | Count | What it does |
+|---|---|---:|---|
+| 3 | none on any seat | 0 | only read-only status commands |
+| 4 | `resume` builder-2, coordinator, gate, verifier, measurer, auditor | 14 | the watchdog's fixed RESUME text, as above |
+| 4 | `killrt` builder-2, coordinator | 2 | stops that seat's runtime for the room |
+| 4 | `newconv` coordinator | 1 | fresh model conversation, room history kept |
+| 4 | `update`, `seats` | 13 | pull the factory's code and re-apply the mandates' models (section 2) |
 
 **The host.** Shift restarts, the two shift deaths, and making the repository public to
 get more Actions minutes are in section 7.
@@ -362,7 +421,9 @@ These are the rehearsal notes in `docs/`:
 | `mandates/` | one file per seat, named after it, starting with its harness and model |
 | `PROTOCOL.md` | the rules every seat receives after its mandate |
 | `DISPATCH.md` | the one message the human sends per stage, with its fields |
-| `room-1.json` … `room-4.json` | the Band console's full room transcript for each stage. In `room-4.json` one test-world token (a seeded random value the kit's simulator gives a local test service) is replaced with `[REDACTED]`, as the kit's guide asks when its scan flags a value. Nothing else is changed |
+| `room-1.json` … `room-4.json` | the Band console's full room transcript for each submitted stage. In `room-4.json` one test-world token (a seeded random value the kit's simulator gives a local test service, inside a traceback) is replaced with `[REDACTED]`, as the kit's guide asks when its scan flags a value. Nothing else is changed |
+| `docs/history/` | the first dispatch's rooms for stages 3 and 4 (the same redaction applies to `run-1-room-4.json`), and the abandoned first re-dispatch of stage 3 |
+| `tools/vitro/`, `specs/verifier/`, `.vitro/` | the checker, the specification it implements, its scope file and the four seals |
 | `usage.json` | Claude Code tokens for the judged gate sessions |
 | `stage-1/` … `stage-4/` | the band's accepted service for each stage, each with its Dockerfile and RUN.md |
 | `tools/seats.sh`, `tools/watchdog.py`, `tools/acp_noop.py`, `tools/ops/` | stand-up, watchdog, guards, autopilot, control channel |
@@ -370,3 +431,47 @@ These are the rehearsal notes in `docs/`:
 | `tools/submission/play_quarters.py`, `.github/workflows/submission-check.yml` | the judges' steps on a fresh clone of this repository |
 | `.github/workflows/factory-*.yml` | the GitHub Actions host, guardian, keepalive and export |
 | `docs/` | rehearsal notes and setup findings |
+
+## 11. The checker: `tools/vitro`
+
+`specs/verifier/stage-1.md` … `stage-4.md` specify a reader for what a band leaves behind:
+the room downloads and the git history. `tools/vitro/vitro.py` implements them (Python
+standard library, plus `cryptography` for seals):
+
+| Command | What it reports |
+|---|---|
+| `room <path>` | seats, human messages and whom they address, who mentions whom, reciprocal pairs, delivery time, handoff delivery and latency |
+| `repo <repo>` | each commit's seat, each seat's share of messages and lines, when each stage's spec first reached the room against when the folder before it last changed, and human messages after the work started |
+| `seal` / `seals [--online]` | a fingerprint of the room up to a message plus a commit's tree, signed with a project key and logged in Rekor; every check re-run, online against the log |
+| `duties <repo>` | every ACCEPTED and REJECTED, the seats who wrote the commit it names, self-approval, and whether rejected work changed afterwards |
+| `attest <repo> <dir>` | an in-toto review attestation per accepted commit |
+| `page <repo> <out.html>` | one self-contained page: verdict, who did the work, a timeline lane per seat, approvals, seals, problems with a filter, handoffs |
+| `verify <repo>` | everything, then CLEAN, CHECK or SERIOUS |
+
+Where the specification leaves a choice, the code marks it `READING:`. Three such readings
+apply here: Band's "joined the conversation" events are not human messages; a delivery
+Band marked delivered whose turn end it never recorded is counted as open, not failed; and
+`.vitro/scope.json` limits commits to the stage folders, because this repository also
+holds the factory's own tooling.
+
+**On this repository** (`python tools/vitro/vitro.py verify .`): 9 seats including the
+watchdog, 26,080 messages, 4 dispatches, 96 seat commits in the stage folders (verifier 59,
+builder-2 18, builder 15, measurer 4), no unattributed commit, no self-approved acceptance,
+four seals that pass every check online. It reports two `stage_order` problems, both from
+the room-1 search described in section 7, and seven rejections it could not tie to a later
+change by the authors of the rejected commit.
+
+**On three past winning repositories** of the WeAreDevelopers edition (same kit format),
+read as published:
+
+| Repository | Seats | Messages | Human messages | Delivery | Handoffs delivered | Verdicts accepted / rejected |
+|---|---:|---:|---:|---:|---:|---:|
+| Coord | 4 | 3,776 | 1 | 5 h 34 m | 314 / 315 | 15 / 7 |
+| Tablekeeper (Midnight Workshop) | 5 | 2,062 | 1 | 2 h 01 m | 242 / 242 | 8 / 0 |
+| Pocketful (The Felt Five) | 6 | 6,783 | 1 | 5 h 08 m | 602 / 606 | 0 / 0 |
+
+Each read takes seconds on a laptop. The seals of this run were made at submission time
+(21 Dec 11:10 UTC), after the four acceptances: they fix the rooms and commits from that
+moment on. A factory that runs `vitro seal` from its gate at each acceptance fixes them as
+the work happens.
+
