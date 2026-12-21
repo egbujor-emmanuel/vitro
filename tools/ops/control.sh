@@ -89,6 +89,11 @@ while read -r id cmd seat arg rest; do
       # inspection or recovery of a seat's runtime host; never posts to the room)
       seat_ok "$arg" || continue
       timeout 300 band runtime "$seat" --as "$OWNER/$arg" $rest 2>&1 | grep -v -iE "token|secret|credential" | head -40 ;;
+    jamfind)
+      # read-only: where Band keeps runtime-preparation state (file names only, no contents)
+      d="${JAM_CONFIG_DIR:-$HOME/.jam}"; echo "dir $d"
+      find "$d" -maxdepth 6 \( -iname "*prep*" -o -iname "*cleanup*" -o -iname "*${seat:-coordinator}*" \) 2>/dev/null | head -40
+      ls -la "$d" 2>&1 | head -30 ;;
     bhelp)
       # help for any band subcommand, e.g. "bhelp room messages"
       timeout 30 band ${seat:-} ${arg:-} -h 2>&1 | head -40 ;;
