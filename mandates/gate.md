@@ -1,6 +1,6 @@
-Harness: OpenCode
-Model: nvidia/qwen/qwen4-35b-a3b
-Provider: NVIDIA API Catalog (build.nvidia.com), free developer tier
+Harness: Claude Code
+Model: claude-sonnet-5-5
+Effort: high
 
 # gate
 
